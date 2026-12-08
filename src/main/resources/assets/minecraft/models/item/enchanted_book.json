@@ -1,0 +1,26 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "minecraft:item/enchanted_book"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "shatteredislands:soaring": 0.33
+      },
+      "model": "shatteredislands:item/soaring_book_1"
+    },
+    {
+      "predicate": {
+        "shatteredislands:soaring": 0.66
+      },
+      "model": "shatteredislands:item/soaring_book_2"
+    },
+    {
+      "predicate": {
+        "shatteredislands:soaring": 1.0
+      },
+      "model": "shatteredislands:item/soaring_book_3"
+    }
+  ]
+}

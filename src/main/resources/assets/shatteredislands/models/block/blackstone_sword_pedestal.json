@@ -1,0 +1,9 @@
+{
+  "parent": "shatteredislands:block/sword_pedestal",
+  "textures": {
+    "base": "minecraft:block/polished_blackstone_bricks",
+    "side": "minecraft:block/polished_blackstone",
+    "top": "minecraft:block/polished_blackstone",
+    "slot": "minecraft:block/black_concrete"
+  }
+}

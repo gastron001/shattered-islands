@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/cube_column",
+  "textures": {
+    "end": "shatteredislands:block/sunstone_pillar_top",
+    "side": "shatteredislands:block/sunstone_pillar"
+  }
+}

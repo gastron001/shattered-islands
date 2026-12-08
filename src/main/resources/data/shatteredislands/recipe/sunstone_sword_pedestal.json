@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "SNS",
+    " B ",
+    "BBB"
+  ],
+  "key": {
+    "S": {
+      "item": "shatteredislands:polished_sunstone"
+    },
+    "N": {
+      "item": "shatteredislands:solarium_nugget"
+    },
+    "B": {
+      "item": "shatteredislands:sunstone_bricks"
+    }
+  },
+  "result": {
+    "count": 1,
+    "id": "shatteredislands:sunstone_sword_pedestal"
+  }
+}

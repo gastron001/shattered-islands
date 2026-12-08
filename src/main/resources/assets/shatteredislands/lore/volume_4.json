@@ -1,0 +1,209 @@
+{
+  "background": "lore_survivor",
+  "ink": "#33302C",
+  "heading": "#5C2F22",
+  "faded": "#7C7466",
+  "hand": {
+    "font": "shatteredislands:hand_survivor",
+    "tight": 0.67,
+    "jitter": 0.3,
+    "sag": 3,
+    "fade": 0.2,
+    "spread": 0.3
+  },
+  "cover": {
+    "background": "lore_survivor_cover",
+    "ink": "#EADFC8",
+    "heading": "#F0E6D0",
+    "elements": [
+      {
+        "gap": 1
+      },
+      {
+        "title": "shatteredislands.lore.volume_4.title"
+      }
+    ]
+  },
+  "unnumbered": [
+    1
+  ],
+  "openings": {
+    "0": "lore_survivor_front"
+  },
+  "pages": [
+    [
+      {
+        "gap": 60
+      },
+      {
+        "text": "shatteredislands.lore.volume_4.owner",
+        "center": true
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_4.s1"
+      }
+    ],
+    [
+      {
+        "heading": "shatteredislands.lore.volume_4.h1"
+      },
+      {
+        "text": "shatteredislands.lore.volume_4.s2"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_4.s3"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_4.s4"
+      }
+    ],
+    [
+      {
+        "heading": "shatteredislands.lore.volume_4.h2"
+      },
+      {
+        "text": "shatteredislands.lore.volume_4.s5"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_4.s6"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_4.s7"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_4.s8"
+      }
+    ],
+    [
+      {
+        "heading": "shatteredislands.lore.volume_4.h3"
+      },
+      {
+        "text": "shatteredislands.lore.volume_4.s9"
+      }
+    ],
+    [
+      {
+        "heading": "shatteredislands.lore.volume_4.h4"
+      },
+      {
+        "text": "shatteredislands.lore.volume_4.s10"
+      }
+    ],
+    [
+      {
+        "heading": "shatteredislands.lore.volume_4.h5"
+      },
+      {
+        "text": "shatteredislands.lore.volume_4.s11"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_4.s11b"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_4.s12"
+      },
+      {
+        "learn": "sword"
+      },
+      {
+        "image": "lore/survivor_sword",
+        "width": 112,
+        "height": 112,
+        "caption": "shatteredislands.lore.volume_4.s12.cap"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_4.s13"
+      },
+      {
+        "image": "lore/survivor_chains",
+        "width": 124,
+        "height": 66
+      }
+    ],
+    [
+      {
+        "heading": "shatteredislands.lore.volume_4.h6"
+      },
+      {
+        "text": "shatteredislands.lore.volume_4.s14"
+      }
+    ],
+    [
+      {
+        "heading": "shatteredislands.lore.volume_4.h7"
+      },
+      {
+        "text": "shatteredislands.lore.volume_4.s15"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_4.s16"
+      },
+      {
+        "image": "lore/survivor_rift",
+        "width": 120,
+        "height": 82
+      },
+      {
+        "text": "shatteredislands.lore.volume_4.s16b"
+      }
+    ],
+    [
+      {
+        "heading": "shatteredislands.lore.volume_4.h8"
+      },
+      {
+        "text": "shatteredislands.lore.volume_4.s17"
+      }
+    ],
+    [
+      {
+        "heading": "shatteredislands.lore.volume_4.h9"
+      },
+      {
+        "text": "shatteredislands.lore.volume_4.s18",
+        "wobble": 1
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_4.s19",
+        "wobble": 1
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_4.s20",
+        "wobble": 2
+      },
+      {
+        "overlay": "lore/survivor_trail",
+        "x": -2,
+        "y": 0,
+        "width": 40,
+        "height": 72,
+        "after_text": true
+      }
+    ]
+  ]
+}

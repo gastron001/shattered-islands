@@ -1,0 +1,26 @@
+{
+  "parent": "shatteredislands:book_4",
+  "display": {
+    "icon": {
+      "id": "shatteredislands:solarium_sword"
+    },
+    "title": {
+      "translate": "advancements.shatteredislands.solarium_sword.title"
+    },
+    "description": {
+      "translate": "advancements.shatteredislands.solarium_sword.description"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "sword": {
+      "trigger": "minecraft:recipe_crafted",
+      "conditions": {
+        "recipe_id": "shatteredislands:solarium_sword"
+      }
+    }
+  }
+}

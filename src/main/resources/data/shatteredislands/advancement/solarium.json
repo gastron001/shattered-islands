@@ -1,0 +1,46 @@
+{
+  "parent": "shatteredislands:root",
+  "display": {
+    "icon": {
+      "id": "shatteredislands:raw_solarium"
+    },
+    "title": {
+      "translate": "advancements.shatteredislands.solarium.title"
+    },
+    "description": {
+      "translate": "advancements.shatteredislands.solarium.description"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "raw": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "shatteredislands:raw_solarium"
+          }
+        ]
+      }
+    },
+    "ore": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "shatteredislands:solarium_ore"
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "raw",
+      "ore"
+    ]
+  ]
+}

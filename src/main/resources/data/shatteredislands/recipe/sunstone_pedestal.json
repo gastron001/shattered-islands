@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PFP",
+    " L ",
+    "PPP"
+  ],
+  "key": {
+    "P": {
+      "item": "shatteredislands:polished_sunstone"
+    },
+    "F": {
+      "item": "shatteredislands:sunstone_focus"
+    },
+    "L": {
+      "item": "shatteredislands:sunstone_pillar"
+    }
+  },
+  "result": {
+    "count": 1,
+    "id": "shatteredislands:sunstone_pedestal"
+  }
+}

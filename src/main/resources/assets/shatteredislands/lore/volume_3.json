@@ -1,0 +1,198 @@
+{
+  "background": "lore_miner",
+  "ink": "#3A3A42",
+  "heading": "#26262E",
+  "faded": "#74747C",
+  "hand": {
+    "font": "shatteredislands:hand_miner",
+    "tight": 0.34,
+    "jitter": 0.95,
+    "size": 0.12,
+    "spread": 0.45
+  },
+  "cover": {
+    "background": "lore_miner_cover",
+    "ink": "#D8C6A4",
+    "heading": "#E6D6B4",
+    "elements": [
+      {
+        "gap": 34
+      },
+      {
+        "title": "shatteredislands.lore.volume_3.title"
+      }
+    ]
+  },
+  "unnumbered": [
+    1
+  ],
+  "openings": {
+    "0": "lore_miner_front"
+  },
+  "pages": [
+    [
+      {
+        "gap": 60
+      },
+      {
+        "text": "shatteredislands.lore.volume_3.owner",
+        "center": true
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_3.n1"
+      }
+    ],
+    [
+      {
+        "heading": "shatteredislands.lore.volume_3.h1"
+      },
+      {
+        "text": "shatteredislands.lore.volume_3.n2"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_3.n2b"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_3.n3"
+      }
+    ],
+    [
+      {
+        "heading": "shatteredislands.lore.volume_3.h2"
+      },
+      {
+        "text": "shatteredislands.lore.volume_3.n4"
+      }
+    ],
+    [
+      {
+        "heading": "shatteredislands.lore.volume_3.h3"
+      },
+      {
+        "text": "shatteredislands.lore.volume_3.n5"
+      }
+    ],
+    [
+      {
+        "heading": "shatteredislands.lore.volume_3.h4"
+      },
+      {
+        "text": "shatteredislands.lore.volume_3.n6"
+      },
+      {
+        "overlay": "lore/solarium_smudge",
+        "x": 0,
+        "y": -34,
+        "width": 132,
+        "height": 40,
+        "relative": true
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_3.n7"
+      },
+      {
+        "learn": "multitool"
+      },
+      {
+        "image": "lore/miner_tool",
+        "width": 120,
+        "height": 60,
+        "labels": [
+          {
+            "text": "shatteredislands.lore.label.pick",
+            "x": 12,
+            "y": 48,
+            "align": "center"
+          },
+          {
+            "text": "shatteredislands.lore.label.axe",
+            "x": 106,
+            "y": 46,
+            "align": "center"
+          },
+          {
+            "text": "shatteredislands.lore.label.shovel",
+            "x": 92,
+            "y": 2,
+            "align": "left"
+          }
+        ],
+        "caption": "shatteredislands.lore.volume_3.n7.cap"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_3.n8"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_3.n9"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_3.n10"
+      },
+      {
+        "image": "lore/miner_sphere",
+        "width": 112,
+        "height": 62
+      }
+    ],
+    [
+      {
+        "heading": "shatteredislands.lore.volume_3.h5"
+      },
+      {
+        "text": "shatteredislands.lore.volume_3.n11"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_3.n12"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_3.n13"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_3.n14"
+      }
+    ],
+    [
+      {
+        "heading": "shatteredislands.lore.volume_3.h6"
+      },
+      {
+        "text": "shatteredislands.lore.volume_3.n15"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_3.n16"
+      }
+    ],
+    [
+      {
+        "gap": 1
+      }
+    ],
+    [
+      {
+        "gap": 1
+      }
+    ]
+  ]
+}

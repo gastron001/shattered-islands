@@ -1,0 +1,101 @@
+{
+  "parent": "shatteredislands:root",
+  "display": {
+    "icon": {
+      "id": "minecraft:filled_map"
+    },
+    "title": {
+      "translate": "advancements.shatteredislands.all_biomes.title"
+    },
+    "description": {
+      "translate": "advancements.shatteredislands.all_biomes.description"
+    },
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "shattered_plains": {
+      "trigger": "minecraft:location",
+      "conditions": {
+        "player": [
+          {
+            "condition": "minecraft:entity_properties",
+            "entity": "this",
+            "predicate": {
+              "location": {
+                "biomes": "shatteredislands:shattered_plains"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "shattered_oak_forest": {
+      "trigger": "minecraft:location",
+      "conditions": {
+        "player": [
+          {
+            "condition": "minecraft:entity_properties",
+            "entity": "this",
+            "predicate": {
+              "location": {
+                "biomes": "shatteredislands:shattered_oak_forest"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "shattered_spruce_forest": {
+      "trigger": "minecraft:location",
+      "conditions": {
+        "player": [
+          {
+            "condition": "minecraft:entity_properties",
+            "entity": "this",
+            "predicate": {
+              "location": {
+                "biomes": "shatteredislands:shattered_spruce_forest"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "shattered_rift_barrens": {
+      "trigger": "minecraft:location",
+      "conditions": {
+        "player": [
+          {
+            "condition": "minecraft:entity_properties",
+            "entity": "this",
+            "predicate": {
+              "location": {
+                "biomes": "shatteredislands:shattered_rift_barrens"
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "shattered_plains"
+    ],
+    [
+      "shattered_oak_forest"
+    ],
+    [
+      "shattered_spruce_forest"
+    ],
+    [
+      "shattered_rift_barrens"
+    ]
+  ],
+  "rewards": {
+    "experience": 100
+  }
+}

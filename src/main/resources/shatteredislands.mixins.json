@@ -1,0 +1,26 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.example.shatteredislands.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "DimensionTypeMixin",
+    "FlowingFluidMixin",
+    "NetherPortalBlockMixin",
+    "CraftingMenuMixin",
+    "EnchantingTableBlockEntityMixin",
+    "ServerGamePacketListenerAccessor",
+    "PlayerAdvancementsMixin",
+    "PlayerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "client": [
+    "client.CreativeModeInventoryScreenMixin",
+    "client.CreativeModeTabsAccessor",
+    "client.ItemPickerMenuMixin",
+    "client.LevelRendererMixin",
+    "WaterFluidMixin"
+  ]
+}

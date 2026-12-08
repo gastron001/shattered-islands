@@ -1,0 +1,553 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "facing": "north",
+        "twisted": "false"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/north_broken_0"
+      }
+    },
+    {
+      "when": {
+        "north": "true",
+        "twisted": "false"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/north_long_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "north": "false",
+        "south": "false",
+        "west": "false",
+        "east": "false",
+        "down": "false",
+        "up": "false",
+        "twisted": "false"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/north_short_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "twisted": "true"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/north_broken_1"
+      }
+    },
+    {
+      "when": {
+        "north": "true",
+        "twisted": "true"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/north_long_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "north": "false",
+        "south": "false",
+        "west": "false",
+        "east": "false",
+        "down": "false",
+        "up": "false",
+        "twisted": "true"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/north_short_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "twisted": "false"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/south_broken_0"
+      }
+    },
+    {
+      "when": {
+        "south": "true",
+        "twisted": "false"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/south_long_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "north": "false",
+        "south": "false",
+        "west": "false",
+        "east": "false",
+        "down": "false",
+        "up": "false",
+        "twisted": "false"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/south_short_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "twisted": "true"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/south_broken_1"
+      }
+    },
+    {
+      "when": {
+        "south": "true",
+        "twisted": "true"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/south_long_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "north": "false",
+        "south": "false",
+        "west": "false",
+        "east": "false",
+        "down": "false",
+        "up": "false",
+        "twisted": "true"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/south_short_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "twisted": "false"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/west_broken_0"
+      }
+    },
+    {
+      "when": {
+        "west": "true",
+        "twisted": "false"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/west_long_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "north": "false",
+        "south": "false",
+        "west": "false",
+        "east": "false",
+        "down": "false",
+        "up": "false",
+        "twisted": "false"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/west_short_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "twisted": "true"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/west_broken_1"
+      }
+    },
+    {
+      "when": {
+        "west": "true",
+        "twisted": "true"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/west_long_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "north": "false",
+        "south": "false",
+        "west": "false",
+        "east": "false",
+        "down": "false",
+        "up": "false",
+        "twisted": "true"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/west_short_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "twisted": "false"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/east_broken_0"
+      }
+    },
+    {
+      "when": {
+        "east": "true",
+        "twisted": "false"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/east_long_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "north": "false",
+        "south": "false",
+        "west": "false",
+        "east": "false",
+        "down": "false",
+        "up": "false",
+        "twisted": "false"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/east_short_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "twisted": "true"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/east_broken_1"
+      }
+    },
+    {
+      "when": {
+        "east": "true",
+        "twisted": "true"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/east_long_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "north": "false",
+        "south": "false",
+        "west": "false",
+        "east": "false",
+        "down": "false",
+        "up": "false",
+        "twisted": "true"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/east_short_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "down",
+        "twisted": "false"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/down_broken_0"
+      }
+    },
+    {
+      "when": {
+        "down": "true",
+        "twisted": "false"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/down_long_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "up",
+        "north": "false",
+        "south": "false",
+        "west": "false",
+        "east": "false",
+        "down": "false",
+        "up": "false",
+        "twisted": "false"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/down_short_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "down",
+        "twisted": "true"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/down_broken_1"
+      }
+    },
+    {
+      "when": {
+        "down": "true",
+        "twisted": "true"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/down_long_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "up",
+        "north": "false",
+        "south": "false",
+        "west": "false",
+        "east": "false",
+        "down": "false",
+        "up": "false",
+        "twisted": "true"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/down_short_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "up",
+        "twisted": "false"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/up_broken_0"
+      }
+    },
+    {
+      "when": {
+        "up": "true",
+        "twisted": "false"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/up_long_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "down",
+        "north": "false",
+        "south": "false",
+        "west": "false",
+        "east": "false",
+        "down": "false",
+        "up": "false",
+        "twisted": "false"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/up_short_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "up",
+        "twisted": "true"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/up_broken_1"
+      }
+    },
+    {
+      "when": {
+        "up": "true",
+        "twisted": "true"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/up_long_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "down",
+        "north": "false",
+        "south": "false",
+        "west": "false",
+        "east": "false",
+        "down": "false",
+        "up": "false",
+        "twisted": "true"
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/up_short_1"
+      }
+    },
+    {
+      "when": {
+        "OR": [
+          {
+            "facing": "north",
+            "west": "true"
+          },
+          {
+            "north": "true",
+            "west": "true"
+          },
+          {
+            "facing": "north",
+            "east": "true"
+          },
+          {
+            "north": "true",
+            "east": "true"
+          },
+          {
+            "facing": "north",
+            "down": "true"
+          },
+          {
+            "north": "true",
+            "down": "true"
+          },
+          {
+            "facing": "north",
+            "up": "true"
+          },
+          {
+            "north": "true",
+            "up": "true"
+          },
+          {
+            "facing": "south",
+            "west": "true"
+          },
+          {
+            "south": "true",
+            "west": "true"
+          },
+          {
+            "facing": "south",
+            "east": "true"
+          },
+          {
+            "south": "true",
+            "east": "true"
+          },
+          {
+            "facing": "south",
+            "down": "true"
+          },
+          {
+            "south": "true",
+            "down": "true"
+          },
+          {
+            "facing": "south",
+            "up": "true"
+          },
+          {
+            "south": "true",
+            "up": "true"
+          },
+          {
+            "facing": "west",
+            "north": "true"
+          },
+          {
+            "facing": "west",
+            "south": "true"
+          },
+          {
+            "facing": "west",
+            "down": "true"
+          },
+          {
+            "west": "true",
+            "down": "true"
+          },
+          {
+            "facing": "west",
+            "up": "true"
+          },
+          {
+            "west": "true",
+            "up": "true"
+          },
+          {
+            "facing": "east",
+            "north": "true"
+          },
+          {
+            "facing": "east",
+            "south": "true"
+          },
+          {
+            "facing": "east",
+            "down": "true"
+          },
+          {
+            "east": "true",
+            "down": "true"
+          },
+          {
+            "facing": "east",
+            "up": "true"
+          },
+          {
+            "east": "true",
+            "up": "true"
+          },
+          {
+            "facing": "down",
+            "north": "true"
+          },
+          {
+            "facing": "down",
+            "south": "true"
+          },
+          {
+            "facing": "down",
+            "west": "true"
+          },
+          {
+            "facing": "down",
+            "east": "true"
+          },
+          {
+            "facing": "up",
+            "north": "true"
+          },
+          {
+            "facing": "up",
+            "south": "true"
+          },
+          {
+            "facing": "up",
+            "west": "true"
+          },
+          {
+            "facing": "up",
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "shatteredislands:block/big_chain/knot"
+      }
+    }
+  ]
+}

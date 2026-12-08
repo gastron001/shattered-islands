@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    " S ",
+    "A/P",
+    " / "
+  ],
+  "key": {
+    "S": {
+      "item": "shatteredislands:solarium_shovel_head"
+    },
+    "A": {
+      "item": "shatteredislands:solarium_axe_head"
+    },
+    "P": {
+      "item": "shatteredislands:solarium_pickaxe_head"
+    },
+    "/": {
+      "item": "minecraft:stick"
+    }
+  },
+  "result": {
+    "count": 1,
+    "id": "shatteredislands:solarium_multitool"
+  }
+}

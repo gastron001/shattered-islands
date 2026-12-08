@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/stairs",
+  "textures": {
+    "bottom": "shatteredislands:block/sunstone_bricks",
+    "top": "shatteredislands:block/sunstone_bricks",
+    "side": "shatteredislands:block/sunstone_bricks"
+  }
+}

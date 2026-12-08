@@ -1,0 +1,58 @@
+{
+  "rift.crackle": {
+    "subtitle": "subtitles.shatteredislands.rift.crackle",
+    "sounds": [
+      "shatteredislands:rift/crackle_1",
+      "shatteredislands:rift/crackle_2",
+      "shatteredislands:rift/crackle_3",
+      "shatteredislands:rift/crackle_4"
+    ]
+  },
+  "rift.crackle_bass": {
+    "subtitle": "subtitles.shatteredislands.rift.crackle",
+    "sounds": [
+      "shatteredislands:rift/crackle_bass_1",
+      "shatteredislands:rift/crackle_bass_2",
+      "shatteredislands:rift/crackle_bass_3"
+    ]
+  },
+  "rift.static": {
+    "subtitle": "subtitles.shatteredislands.rift.static",
+    "sounds": [
+      "shatteredislands:rift/static_1",
+      "shatteredislands:rift/static_2",
+      "shatteredislands:rift/static_3",
+      "shatteredislands:rift/static_4",
+      "shatteredislands:rift/static_5"
+    ]
+  },
+  "rift.signal": {
+    "subtitle": "subtitles.shatteredislands.rift.signal",
+    "sounds": [
+      "shatteredislands:rift/signal_1",
+      "shatteredislands:rift/signal_2"
+    ]
+  },
+  "rift.shatter": {
+    "subtitle": "subtitles.shatteredislands.rift.shatter",
+    "sounds": [
+      "shatteredislands:rift/shatter"
+    ]
+  },
+  "rift.hum": {
+    "subtitle": "subtitles.shatteredislands.rift.hum",
+    "sounds": [
+      "shatteredislands:rift/hum_1",
+      "shatteredislands:rift/hum_2"
+    ]
+  },
+  "ambient.wind": {
+    "subtitle": "subtitles.shatteredislands.ambient.wind",
+    "sounds": [
+      {
+        "name": "shatteredislands:ambient/wind",
+        "stream": true
+      }
+    ]
+  }
+}

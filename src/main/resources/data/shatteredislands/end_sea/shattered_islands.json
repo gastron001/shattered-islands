@@ -1,0 +1,7 @@
+{
+  "dimension": "shatteredislands:shattered_islands",
+  "priority": 1,
+  "start_y": 30,
+  "depth_gradient": 1.0,
+  "drag": 1.0
+}

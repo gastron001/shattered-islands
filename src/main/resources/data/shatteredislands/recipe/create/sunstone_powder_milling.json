@@ -1,0 +1,20 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "create"
+    }
+  ],
+  "type": "create:milling",
+  "ingredients": [
+    {
+      "item": "shatteredislands:sunstone"
+    }
+  ],
+  "processing_time": 150,
+  "results": [
+    {
+      "id": "shatteredislands:sunstone_powder"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "##",
+    "##"
+  ],
+  "key": {
+    "#": {
+      "item": "shatteredislands:sunstone"
+    }
+  },
+  "result": {
+    "count": 4,
+    "id": "shatteredislands:polished_sunstone"
+  }
+}

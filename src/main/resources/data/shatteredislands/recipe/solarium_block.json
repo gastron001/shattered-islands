@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "###",
+    "###",
+    "###"
+  ],
+  "key": {
+    "#": {
+      "item": "shatteredislands:solarium_ingot"
+    }
+  },
+  "result": {
+    "count": 1,
+    "id": "shatteredislands:solarium_block"
+  }
+}

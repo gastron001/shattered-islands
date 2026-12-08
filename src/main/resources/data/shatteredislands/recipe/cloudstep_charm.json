@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {"item": "shatteredislands:cloud"},
+    {"item": "shatteredislands:cloud"},
+    {"item": "minecraft:feather"},
+    {"item": "minecraft:string"}
+  ],
+  "result": {"count": 1, "id": "shatteredislands:cloudstep_charm"}
+}

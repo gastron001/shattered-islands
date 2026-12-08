@@ -1,0 +1,223 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "textures": {
+    "chain": "shatteredislands:block/big_chain",
+    "particle": "shatteredislands:block/big_chain"
+  },
+  "elements": [
+    {
+      "from": [
+        3,
+        6.5,
+        5.5
+      ],
+      "to": [
+        6,
+        9.5,
+        8
+      ],
+      "faces": {
+        "north": {
+          "texture": "#chain",
+          "uv": [
+            7,
+            1,
+            10,
+            4.0
+          ]
+        },
+        "south": {
+          "texture": "#chain",
+          "uv": [
+            9,
+            2,
+            12,
+            5.0
+          ]
+        },
+        "east": {
+          "texture": "#chain",
+          "uv": [
+            12,
+            11,
+            14.5,
+            14.0
+          ]
+        },
+        "west": {
+          "texture": "#chain",
+          "uv": [
+            4,
+            8,
+            6.5,
+            11.0
+          ]
+        },
+        "up": {
+          "texture": "#chain",
+          "uv": [
+            1,
+            1,
+            4,
+            3.5
+          ]
+        },
+        "down": {
+          "texture": "#chain",
+          "uv": [
+            3,
+            3,
+            6,
+            5.5
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        10,
+        6.5,
+        4
+      ],
+      "to": [
+        13,
+        9.5,
+        8
+      ],
+      "faces": {
+        "north": {
+          "texture": "#chain",
+          "uv": [
+            1,
+            5,
+            4,
+            8.0
+          ]
+        },
+        "south": {
+          "texture": "#chain",
+          "uv": [
+            11,
+            2,
+            14,
+            5.0
+          ]
+        },
+        "east": {
+          "texture": "#chain",
+          "uv": [
+            8,
+            1,
+            12,
+            4.0
+          ]
+        },
+        "west": {
+          "texture": "#chain",
+          "uv": [
+            11,
+            6,
+            15,
+            9.0
+          ]
+        },
+        "up": {
+          "texture": "#chain",
+          "uv": [
+            5,
+            5,
+            8,
+            9
+          ]
+        },
+        "down": {
+          "texture": "#chain",
+          "uv": [
+            10,
+            9,
+            13,
+            13
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        10,
+        6.5,
+        1.5
+      ],
+      "to": [
+        13,
+        9.5,
+        4
+      ],
+      "faces": {
+        "north": {
+          "texture": "#chain",
+          "uv": [
+            12,
+            9,
+            15,
+            12.0
+          ]
+        },
+        "south": {
+          "texture": "#chain",
+          "uv": [
+            6,
+            6,
+            9,
+            9.0
+          ]
+        },
+        "east": {
+          "texture": "#chain",
+          "uv": [
+            2,
+            12,
+            4.5,
+            15.0
+          ]
+        },
+        "west": {
+          "texture": "#chain",
+          "uv": [
+            2,
+            11,
+            4.5,
+            14.0
+          ]
+        },
+        "up": {
+          "texture": "#chain",
+          "uv": [
+            2,
+            5,
+            5,
+            7.5
+          ]
+        },
+        "down": {
+          "texture": "#chain",
+          "uv": [
+            5,
+            4,
+            8,
+            6.5
+          ]
+        }
+      },
+      "rotation": {
+        "origin": [
+          13,
+          8,
+          4
+        ],
+        "axis": "y",
+        "angle": -22.5
+      }
+    }
+  ]
+}

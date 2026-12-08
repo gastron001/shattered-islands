@@ -1,0 +1,28 @@
+{
+  "variants": {
+    "collapsed=false,facing=south": {
+      "model": "shatteredislands:block/corpse"
+    },
+    "collapsed=true,facing=south": {
+      "model": "shatteredislands:block/corpse"
+    },
+    "collapsed=false,facing=west": {
+      "model": "shatteredislands:block/corpse"
+    },
+    "collapsed=true,facing=west": {
+      "model": "shatteredislands:block/corpse"
+    },
+    "collapsed=false,facing=north": {
+      "model": "shatteredislands:block/corpse"
+    },
+    "collapsed=true,facing=north": {
+      "model": "shatteredislands:block/corpse"
+    },
+    "collapsed=false,facing=east": {
+      "model": "shatteredislands:block/corpse"
+    },
+    "collapsed=true,facing=east": {
+      "model": "shatteredislands:block/corpse"
+    }
+  }
+}

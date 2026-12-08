@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:random_selector",
+  "config": {
+    "default": "shatteredislands:shattered_oak_checked",
+    "features": [
+      {
+        "chance": 0.25,
+        "feature": "shatteredislands:shattered_birch_checked"
+      }
+    ]
+  }
+}

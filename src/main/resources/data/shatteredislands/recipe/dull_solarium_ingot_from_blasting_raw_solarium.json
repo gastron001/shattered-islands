@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:blasting",
+  "category": "misc",
+  "group": "dull_solarium_ingot",
+  "cookingtime": 100,
+  "experience": 1.0,
+  "ingredient": {
+    "item": "shatteredislands:raw_solarium"
+  },
+  "result": {
+    "id": "shatteredislands:dull_solarium_ingot"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "group": "solarium_ingot",
+  "ingredients": [
+    {
+      "item": "shatteredislands:solarium_block"
+    }
+  ],
+  "result": {
+    "count": 9,
+    "id": "shatteredislands:solarium_ingot"
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "create"
+    }
+  ],
+  "type": "create:sequenced_assembly",
+  "ingredient": {
+    "item": "shatteredislands:dull_solarium_ingot"
+  },
+  "results": [
+    {
+      "id": "shatteredislands:solarium_ingot"
+    }
+  ],
+  "sequence": [
+    {
+      "type": "create:filling",
+      "ingredients": [
+        {
+          "item": "shatteredislands:waking_solarium_ingot"
+        },
+        {
+          "type": "neoforge:single",
+          "amount": 250,
+          "fluid": "shatteredislands:liquid_sunstone"
+        }
+      ],
+      "results": [
+        {
+          "id": "shatteredislands:waking_solarium_ingot"
+        }
+      ]
+    },
+    {
+      "type": "create:pressing",
+      "ingredients": [
+        {
+          "item": "shatteredislands:waking_solarium_ingot"
+        }
+      ],
+      "results": [
+        {
+          "id": "shatteredislands:waking_solarium_ingot"
+        }
+      ]
+    },
+    {
+      "type": "create:pressing",
+      "ingredients": [
+        {
+          "item": "shatteredislands:waking_solarium_ingot"
+        }
+      ],
+      "results": [
+        {
+          "id": "shatteredislands:waking_solarium_ingot"
+        }
+      ]
+    }
+  ],
+  "transitional_item": {
+    "id": "shatteredislands:waking_solarium_ingot"
+  }
+}

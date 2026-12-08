@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "#  ",
+    "## ",
+    "###"
+  ],
+  "key": {
+    "#": {
+      "item": "shatteredislands:sunstone_bricks"
+    }
+  },
+  "result": {
+    "count": 4,
+    "id": "shatteredislands:sunstone_brick_stairs"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "density=0": {
+      "model": "shatteredislands:block/cloud_0"
+    },
+    "density=1": {
+      "model": "shatteredislands:block/cloud_1"
+    },
+    "density=2": {
+      "model": "shatteredislands:block/cloud_2"
+    },
+    "density=3": {
+      "model": "shatteredislands:block/cloud_3"
+    }
+  }
+}

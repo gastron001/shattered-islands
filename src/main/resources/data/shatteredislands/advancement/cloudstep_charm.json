@@ -1,0 +1,30 @@
+{
+  "parent": "shatteredislands:root",
+  "display": {
+    "icon": {
+      "id": "shatteredislands:cloudstep_charm"
+    },
+    "title": {
+      "translate": "advancements.shatteredislands.cloudstep_charm.title"
+    },
+    "description": {
+      "translate": "advancements.shatteredislands.cloudstep_charm.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "charm": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "shatteredislands:cloudstep_charm"
+          }
+        ]
+      }
+    }
+  }
+}

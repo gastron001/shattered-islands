@@ -1,0 +1,545 @@
+{
+  "background": "lore_log",
+  "cover": {
+    "background": "lore_log_cover",
+    "ink": "#4A3C2C",
+    "heading": "#2E2A22",
+    "elements": [
+      {
+        "gap": 16
+      },
+      {
+        "title": "shatteredislands.lore.volume_1.title"
+      },
+      {
+        "gap": 6
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.subtitle",
+        "center": true
+      }
+    ]
+  },
+  "unnumbered": [
+    1,
+    26,
+    27,
+    28
+  ],
+  "openings": {
+    "0": "lore_log_front",
+    "12": "lore_log_end",
+    "13": "lore_log_end"
+  },
+  "pages": [
+    [
+      {
+        "gap": 60
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.owner",
+        "center": true
+      }
+    ],
+    [
+      {
+        "log": "1",
+        "day": "1"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l1"
+      },
+      {
+        "image": "lore/crater",
+        "width": 124,
+        "height": 56,
+        "caption": "shatteredislands.lore.volume_1.l1.cap"
+      }
+    ],
+    [
+      {
+        "log": "2",
+        "day": "2"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l2"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l2b"
+      }
+    ],
+    [
+      {
+        "log": "3",
+        "day": "4"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l3"
+      },
+      {
+        "image": "lore/graph_glow",
+        "width": 124,
+        "height": 64,
+        "labels": [
+          {
+            "text": "shatteredislands.lore.label.glow",
+            "x": 13,
+            "y": -1,
+            "align": "left"
+          },
+          {
+            "text": "shatteredislands.lore.label.day",
+            "x": 24,
+            "y": 54,
+            "align": "center"
+          },
+          {
+            "text": "shatteredislands.lore.label.night",
+            "x": 52,
+            "y": 54,
+            "align": "center"
+          },
+          {
+            "text": "shatteredislands.lore.label.day",
+            "x": 80,
+            "y": 54,
+            "align": "center"
+          },
+          {
+            "text": "shatteredislands.lore.label.night",
+            "x": 107,
+            "y": 54,
+            "align": "center"
+          }
+        ]
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l3b"
+      }
+    ],
+    [
+      {
+        "log": "4",
+        "day": "6"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l4"
+      }
+    ],
+    [
+      {
+        "log": "5",
+        "day": "11"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l5"
+      },
+      {
+        "image": "lore/graph_smelt",
+        "width": 100,
+        "height": 60,
+        "labels": [
+          {
+            "text": "shatteredislands.lore.label.light",
+            "x": 11,
+            "y": -2,
+            "align": "left"
+          },
+          {
+            "text": "shatteredislands.lore.label.ore",
+            "x": 31,
+            "y": 50,
+            "align": "center"
+          },
+          {
+            "text": "shatteredislands.lore.label.bar",
+            "x": 71,
+            "y": 50,
+            "align": "center"
+          }
+        ]
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l5b"
+      }
+    ],
+    [
+      {
+        "log": "6",
+        "day": "12"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l6"
+      }
+    ],
+    [
+      {
+        "log": "7",
+        "day": "15"
+      },
+      {
+        "learn": "ingot"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l7",
+        "only": "no_create"
+      },
+      {
+        "image": "lore/pedestal",
+        "width": 132,
+        "height": 62,
+        "only": "no_create"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l7.legend",
+        "only": "no_create"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l7c",
+        "only": "create"
+      },
+      {
+        "image": "lore/create_works",
+        "width": 132,
+        "height": 58,
+        "only": "create"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l7c.legend",
+        "only": "create"
+      }
+    ],
+    [
+      {
+        "log": "8",
+        "day": "19"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l8",
+        "only": "no_create"
+      },
+      {
+        "image": "lore/graph_charge",
+        "width": 124,
+        "height": 56,
+        "labels": [
+          {
+            "text": "shatteredislands.lore.label.charge",
+            "x": 13,
+            "y": -1,
+            "align": "left"
+          },
+          {
+            "text": "shatteredislands.lore.label.night",
+            "x": 65,
+            "y": 46,
+            "align": "center"
+          }
+        ],
+        "only": "no_create"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l8b",
+        "only": "no_create"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l8c",
+        "only": "create"
+      },
+      {
+        "image": "lore/ratio",
+        "width": 124,
+        "height": 48,
+        "only": "create"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l8cb",
+        "only": "create"
+      }
+    ],
+    [
+      {
+        "log": "9",
+        "day": "20"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l9"
+      },
+      {
+        "image": "lore/graph_hardness",
+        "width": 124,
+        "height": 48,
+        "labels": [
+          {
+            "text": "shatteredislands.lore.label.iron",
+            "x": 51,
+            "y": 4,
+            "align": "right"
+          },
+          {
+            "text": "shatteredislands.lore.label.diamond",
+            "x": 51,
+            "y": 18,
+            "align": "right"
+          },
+          {
+            "text": "shatteredislands.lore.label.solarium",
+            "x": 51,
+            "y": 32,
+            "align": "right"
+          }
+        ]
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l9b"
+      }
+    ],
+    [
+      {
+        "log": "10",
+        "day": "23"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l10"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l10b"
+      }
+    ],
+    [
+      {
+        "log": "11",
+        "day": "31"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l11"
+      },
+      {
+        "image": "lore/levitation",
+        "width": 100,
+        "height": 64,
+        "caption": "shatteredislands.lore.volume_1.l11.cap"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l11b"
+      }
+    ],
+    [
+      {
+        "log": "12",
+        "day": "34"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l12"
+      },
+      {
+        "gap": 6
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l12b"
+      }
+    ],
+    [
+      {
+        "log": "13",
+        "day": "40"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l13"
+      },
+      {
+        "image": "lore/wing_frame",
+        "width": 132,
+        "height": 84
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_1.l13.legend"
+      },
+      {
+        "gap": 4
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l13b"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_1.l13c"
+      },
+      {
+        "recipe": "wings"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l13d"
+      }
+    ],
+    [
+      {
+        "log": "14",
+        "day": "47"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l14"
+      }
+    ],
+    [
+      {
+        "log": "15",
+        "day": "48"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l15"
+      },
+      {
+        "image": "lore/winged_pig",
+        "width": 112,
+        "height": 56
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l15b"
+      }
+    ],
+    [
+      {
+        "log": "16",
+        "day": "55"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l16"
+      },
+      {
+        "image": "lore/blade_section",
+        "width": 112,
+        "height": 56
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l16.legend"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l16b"
+      }
+    ],
+    [
+      {
+        "log": "17",
+        "day": "61"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l17"
+      }
+    ],
+    [
+      {
+        "log": "18",
+        "day": "102"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l18"
+      },
+      {
+        "image": "lore/family_tree",
+        "width": 124,
+        "height": 64
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l18b"
+      }
+    ],
+    [
+      {
+        "log": "19",
+        "day": "110"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l19"
+      },
+      {
+        "image": "lore/graph_flight",
+        "width": 124,
+        "height": 56,
+        "labels": [
+          {
+            "text": "shatteredislands.lore.label.pig",
+            "x": 87,
+            "y": 10,
+            "align": "left"
+          },
+          {
+            "text": "shatteredislands.lore.label.me",
+            "x": 87,
+            "y": 38,
+            "align": "left"
+          }
+        ]
+      }
+    ],
+    [
+      {
+        "log": "20",
+        "day": "117"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l20",
+        "wobble": 1
+      }
+    ],
+    [
+      {
+        "log": "21",
+        "day": "1??"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l21",
+        "wobble": 1
+      }
+    ],
+    [
+      {
+        "log": "22",
+        "day": "??"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l22",
+        "wobble": 2
+      },
+      {
+        "image": "lore/sun_scribble",
+        "width": 112,
+        "height": 72
+      }
+    ],
+    [
+      {
+        "leaf": "lore/log_leaf_front",
+        "beneath": 28
+      },
+      {
+        "log": "23",
+        "day": "—"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l23",
+        "wobble": 3
+      }
+    ],
+    [
+      {
+        "leaf": "lore/log_leaf_back",
+        "beneath": 25
+      }
+    ],
+    [
+      {
+        "gap": 56
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.mine",
+        "center": true,
+        "wobble": 3,
+        "scale": 3
+      }
+    ]
+  ]
+}

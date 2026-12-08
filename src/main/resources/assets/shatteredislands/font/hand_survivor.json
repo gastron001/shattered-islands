@@ -1,0 +1,34 @@
+{
+  "providers": [
+    {
+      "type": "space",
+      "advances": {
+        " ": 3
+      }
+    },
+    {
+      "type": "bitmap",
+      "file": "shatteredislands:font/hand_survivor.png",
+      "height": 13,
+      "ascent": 10,
+      "chars": [
+        "!\"#$%&'()*+,-./0",
+        "123456789:;<=>?@",
+        "ABCDEFGHIJKLMNOP",
+        "QRSTUVWXYZ[\\]^_`",
+        "abcdefghijklmnop",
+        "qrstuvwxyz{|}~АБ",
+        "ВГДЕЖЗИЙКЛМНОПРС",
+        "ТУФХЦЧШЩЪЫЬЭЮЯаб",
+        "вгдежзийклмнопрс",
+        "туфхцчшщъыьэюяЁё",
+        "ЄєІіЇїҐґ’‘“”„«»—",
+        "–…№\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000"
+      ]
+    },
+    {
+      "type": "reference",
+      "id": "minecraft:default"
+    }
+  ]
+}

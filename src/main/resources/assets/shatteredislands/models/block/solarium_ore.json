@@ -1,0 +1,7 @@
+{
+  "parent": "shatteredislands:block/stone_ore_overlay",
+  "textures": {
+    "base": "shatteredislands:block/sunstone",
+    "overlay": "shatteredislands:block/solarium_ore_overlay"
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "multipart": [
+    {
+      "apply": {
+        "model": "shatteredislands:block/prop"
+      }
+    },
+    {
+      "when": {
+        "web": "covered"
+      },
+      "apply": {
+        "model": "shatteredislands:block/prop_web"
+      }
+    },
+    {
+      "when": {
+        "web": "aside",
+        "facing": "north"
+      },
+      "apply": {
+        "model": "shatteredislands:block/prop_web_aside"
+      }
+    },
+    {
+      "when": {
+        "web": "aside",
+        "facing": "east"
+      },
+      "apply": {
+        "model": "shatteredislands:block/prop_web_aside",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "web": "aside",
+        "facing": "south"
+      },
+      "apply": {
+        "model": "shatteredislands:block/prop_web_aside",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "web": "aside",
+        "facing": "west"
+      },
+      "apply": {
+        "model": "shatteredislands:block/prop_web_aside",
+        "y": 270
+      }
+    }
+  ]
+}

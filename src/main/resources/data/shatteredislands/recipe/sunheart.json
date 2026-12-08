@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " F ",
+    "FBF",
+    " F "
+  ],
+  "key": {
+    "F": {
+      "item": "shatteredislands:sunstone_focus"
+    },
+    "B": {
+      "item": "shatteredislands:solarium_block"
+    }
+  },
+  "result": {
+    "count": 1,
+    "id": "shatteredislands:sunheart"
+  }
+}

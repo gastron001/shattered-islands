@@ -1,0 +1,30 @@
+{
+  "parent": "shatteredislands:book_1",
+  "display": {
+    "icon": {
+      "id": "shatteredislands:solarium_ingot"
+    },
+    "title": {
+      "translate": "advancements.shatteredislands.woken_solarium.title"
+    },
+    "description": {
+      "translate": "advancements.shatteredislands.woken_solarium.description"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "woken": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "shatteredislands:solarium_ingot"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "shatteredislands:polished_sunstone"
+  },
+  "result": {
+    "count": 1,
+    "id": "shatteredislands:sunstone_pillar"
+  }
+}

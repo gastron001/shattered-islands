@@ -1,0 +1,25 @@
+{
+  "values": [
+    "shatteredislands:shattered_stone",
+    "shatteredislands:shattered_cobblestone",
+    "shatteredislands:shattered_andesite",
+    "shatteredislands:solarium_ore",
+    "shatteredislands:solarium_block",
+    "shatteredislands:sunstone",
+    "shatteredislands:polished_sunstone",
+    "shatteredislands:sunstone_bricks",
+    "shatteredislands:sunstone_tiles",
+    "shatteredislands:chiseled_sunstone",
+    "shatteredislands:sunstone_pillar",
+    "shatteredislands:sunstone_brick_stairs",
+    "shatteredislands:sunstone_focus",
+    "shatteredislands:sunstone_pedestal",
+    "shatteredislands:stone_sword_pedestal",
+    "shatteredislands:deepslate_sword_pedestal",
+    "shatteredislands:blackstone_sword_pedestal",
+    "shatteredislands:sandstone_sword_pedestal",
+    "shatteredislands:big_chain",
+    "shatteredislands:broken_big_chain",
+    "shatteredislands:sunstone_sword_pedestal"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "shatteredislands:block/telescope"
+    },
+    "facing=south": {
+      "model": "shatteredislands:block/telescope"
+    },
+    "facing=east": {
+      "model": "shatteredislands:block/telescope"
+    },
+    "facing=west": {
+      "model": "shatteredislands:block/telescope"
+    }
+  }
+}

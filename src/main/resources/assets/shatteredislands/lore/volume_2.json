@@ -1,0 +1,180 @@
+{
+  "background": "lore_mage",
+  "ink": "#2E1F4A",
+  "heading": "#4B2C7A",
+  "faded": "#76668A",
+  "hand": {
+    "font": "shatteredislands:hand_mage",
+    "tight": 1.34,
+    "jitter": 0.2
+  },
+  "number_offset": 185,
+  "unnumbered": [
+    1
+  ],
+  "openings": {
+    "0": "lore_mage_first"
+  },
+  "pages": [
+    [],
+    [
+      {
+        "text": "shatteredislands.lore.volume_2.prev"
+      },
+      {
+        "gap": 10
+      },
+      {
+        "title": "shatteredislands.lore.volume_2.chapter"
+      },
+      {
+        "gap": 4
+      },
+      {
+        "text": "shatteredislands.lore.volume_2.chapter_sub",
+        "center": true
+      }
+    ],
+    [
+      {
+        "heading": "shatteredislands.lore.volume_2.h1"
+      },
+      {
+        "text": "shatteredislands.lore.volume_2.m1"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_2.m2"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_2.m3"
+      }
+    ],
+    [
+      {
+        "heading": "shatteredislands.lore.volume_2.h2"
+      },
+      {
+        "text": "shatteredislands.lore.volume_2.m4"
+      },
+      {
+        "image": "lore/mage_wing_study",
+        "width": 128,
+        "height": 58
+      },
+      {
+        "text": "shatteredislands.lore.volume_2.m4.legend"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_2.m5"
+      },
+      {
+        "image": "lore/mage_drain",
+        "width": 124,
+        "height": 56,
+        "caption": "shatteredislands.lore.volume_2.m5.cap"
+      }
+    ],
+    [
+      {
+        "heading": "shatteredislands.lore.volume_2.h3"
+      },
+      {
+        "text": "shatteredislands.lore.volume_2.m6"
+      }
+    ],
+    [
+      {
+        "image": "lore/mage_sigil",
+        "width": 96,
+        "height": 72
+      },
+      {
+        "text": "shatteredislands.lore.volume_2.m7"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_2.m8"
+      },
+      {
+        "learn": "rite"
+      },
+      {
+        "image": "lore/mage_rite",
+        "width": 110,
+        "height": 63
+      },
+      {
+        "text": "shatteredislands.lore.volume_2.m8.legend"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_2.m8b"
+      },
+      {
+        "gap": 8
+      },
+      {
+        "heading": "shatteredislands.lore.volume_2.h4"
+      },
+      {
+        "text": "shatteredislands.lore.volume_2.m9"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_2.m10"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_2.m10b"
+      },
+      {
+        "gap": 6
+      },
+      {
+        "text": "shatteredislands.lore.volume_2.m11"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_2.m12"
+      }
+    ],
+    [
+      {
+        "image": "lore/mage_machine",
+        "width": 124,
+        "height": 72
+      },
+      {
+        "text": "shatteredislands.lore.volume_2.m13"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_2.m14"
+      },
+      {
+        "text": "shatteredislands.lore.volume_2.m15",
+        "wobble": 2
+      },
+      {
+        "overlay": "lore/ink_spill",
+        "x": 0,
+        "y": -46,
+        "width": 132,
+        "height": 64,
+        "relative": true
+      }
+    ]
+  ]
+}

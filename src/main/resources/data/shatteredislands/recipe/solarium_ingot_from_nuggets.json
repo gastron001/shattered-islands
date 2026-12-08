@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "group": "solarium_ingot",
+  "pattern": [
+    "###",
+    "###",
+    "###"
+  ],
+  "key": {
+    "#": {
+      "item": "shatteredislands:solarium_nugget"
+    }
+  },
+  "result": {
+    "count": 1,
+    "id": "shatteredislands:solarium_ingot"
+  }
+}

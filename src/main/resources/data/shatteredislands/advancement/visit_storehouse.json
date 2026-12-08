@@ -1,0 +1,23 @@
+{
+  "parent": "shatteredislands:root",
+  "display": {
+    "icon": {
+      "id": "shatteredislands:sunstone"
+    },
+    "title": {
+      "translate": "advancements.shatteredislands.visit_storehouse.title"
+    },
+    "description": {
+      "translate": "advancements.shatteredislands.visit_storehouse.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "visited": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "SNS",
+    " B ",
+    "BBB"
+  ],
+  "key": {
+    "S": {
+      "item": "minecraft:cut_sandstone_slab"
+    },
+    "N": {
+      "item": "shatteredislands:solarium_nugget"
+    },
+    "B": {
+      "item": "minecraft:cut_sandstone"
+    }
+  },
+  "result": {
+    "count": 1,
+    "id": "shatteredislands:sandstone_sword_pedestal"
+  }
+}

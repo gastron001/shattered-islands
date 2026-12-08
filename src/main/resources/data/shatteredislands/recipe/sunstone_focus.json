@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    " N ",
+    "NCN",
+    " N "
+  ],
+  "key": {
+    "N": {
+      "item": "shatteredislands:solarium_nugget"
+    },
+    "C": {
+      "item": "shatteredislands:chiseled_sunstone"
+    }
+  },
+  "result": {
+    "count": 1,
+    "id": "shatteredislands:sunstone_focus"
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "type": "shatteredislands:shattered_islands",
+  "generator": {
+    "type": "shatteredislands:islands",
+    "biome_source": {
+      "type": "shatteredislands:islands",
+      "patch_size": 56,
+      "center": "shatteredislands:shattered_oak_forest",
+      "center_radius": 45,
+      "rift_biome": "shatteredislands:shattered_rift_barrens",
+      "rift_radius": 60,
+      "biomes": [
+        {
+          "biome": "shatteredislands:shattered_plains",
+          "weight": 50
+        },
+        {
+          "biome": "shatteredislands:shattered_oak_forest",
+          "weight": 25
+        },
+        {
+          "biome": "shatteredislands:shattered_spruce_forest",
+          "weight": 25
+        }
+      ]
+    },
+    "spacing": 352,
+    "min_radius": 28,
+    "max_radius": 50,
+    "giant_chance": 0.3,
+    "giant_min_radius": 70,
+    "giant_max_radius": 100,
+    "min_gap": 40,
+    "spawn_clearance": 300,
+    "center_radius": 100,
+    "center_hole_radius": 20,
+    "clouds": true
+  }
+}

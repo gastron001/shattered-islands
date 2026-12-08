@@ -1,0 +1,23 @@
+{
+  "parent": "shatteredislands:note_read",
+  "display": {
+    "icon": {
+      "id": "shatteredislands:shattered_chronicle_1"
+    },
+    "title": {
+      "translate": "advancements.shatteredislands.book_1.title"
+    },
+    "description": {
+      "translate": "advancements.shatteredislands.book_1.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "granted": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

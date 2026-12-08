@@ -1,0 +1,78 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "textures": {
+    "chain": "shatteredislands:block/big_chain",
+    "particle": "shatteredislands:block/big_chain"
+  },
+  "elements": [
+    {
+      "from": [
+        2.75,
+        2.75,
+        2.75
+      ],
+      "to": [
+        13.25,
+        13.25,
+        13.25
+      ],
+      "faces": {
+        "north": {
+          "texture": "#chain",
+          "uv": [
+            2,
+            3,
+            12.5,
+            13.5
+          ]
+        },
+        "south": {
+          "texture": "#chain",
+          "uv": [
+            4,
+            4,
+            14.5,
+            14.5
+          ]
+        },
+        "east": {
+          "texture": "#chain",
+          "uv": [
+            4,
+            3,
+            14.5,
+            13.5
+          ]
+        },
+        "west": {
+          "texture": "#chain",
+          "uv": [
+            4,
+            4,
+            14.5,
+            14.5
+          ]
+        },
+        "up": {
+          "texture": "#chain",
+          "uv": [
+            1,
+            2,
+            11.5,
+            12.5
+          ]
+        },
+        "down": {
+          "texture": "#chain",
+          "uv": [
+            3,
+            3,
+            13.5,
+            13.5
+          ]
+        }
+      }
+    }
+  ]
+}

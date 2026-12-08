@@ -1,0 +1,37 @@
+{
+  "parent": "shatteredislands:book_2",
+  "display": {
+    "icon": {
+      "id": "minecraft:enchanted_book"
+    },
+    "title": {
+      "translate": "advancements.shatteredislands.soaring.title"
+    },
+    "description": {
+      "translate": "advancements.shatteredislands.soaring.description"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "book": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:enchanted_book",
+            "predicates": {
+              "minecraft:stored_enchantments": [
+                {
+                  "enchantments": "shatteredislands:soaring"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

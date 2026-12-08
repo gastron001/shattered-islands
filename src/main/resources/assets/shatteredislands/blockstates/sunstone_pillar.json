@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "axis=x": {
+      "model": "shatteredislands:block/sunstone_pillar_horizontal",
+      "x": 90,
+      "y": 90
+    },
+    "axis=y": {
+      "model": "shatteredislands:block/sunstone_pillar"
+    },
+    "axis=z": {
+      "model": "shatteredislands:block/sunstone_pillar_horizontal",
+      "x": 90
+    }
+  }
+}

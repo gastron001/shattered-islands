@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=south": {
+      "model": "shatteredislands:block/sandstone_sword_pedestal"
+    },
+    "facing=west": {
+      "model": "shatteredislands:block/sandstone_sword_pedestal",
+      "y": 90
+    },
+    "facing=north": {
+      "model": "shatteredislands:block/sandstone_sword_pedestal",
+      "y": 180
+    },
+    "facing=east": {
+      "model": "shatteredislands:block/sandstone_sword_pedestal",
+      "y": 270
+    }
+  }
+}

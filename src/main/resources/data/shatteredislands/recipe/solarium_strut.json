@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "I",
+    "P",
+    "I"
+  ],
+  "key": {
+    "I": {
+      "item": "shatteredislands:solarium_ingot"
+    },
+    "P": {
+      "item": "shatteredislands:sunstone_pillar"
+    }
+  },
+  "result": {
+    "count": 1,
+    "id": "shatteredislands:solarium_strut"
+  }
+}
