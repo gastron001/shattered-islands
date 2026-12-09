@@ -44,3 +44,6 @@ repo/
 # Other mods' jars used for test runs
 testmods/**/*.jar
 libs/*.jar
+
+### Asset generators (local only) ###
+tools/
