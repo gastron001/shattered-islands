@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Draws the mod's icon, shown in the game's mod list (neoforge.mods.toml, logoFile): a floating
-island in front of a rift. 64x64 pixel art, saved 4x as src/main/resources/shatteredislands_logo.png.
+island with the rift hanging under its bottom, flattened as seen from the side, as book 4 draws it
+(survivor_rift in make_lore_book.py). 64x64 pixel art, saved 4x as src/main/resources/shatteredislands_logo.png.
 Needs Pillow.
 
   python3 tools/make_mod_icon.py [--preview preview.png]
@@ -15,7 +16,8 @@ from PIL import Image, ImageDraw
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "main", "resources",
                    "shatteredislands_logo.png")
 N = 64
-RIFT = (35, 22)   # the rift's centre, up behind the island
+RIFT = (32, 49)   # the rift's centre, under the island
+SQUASH = 0.5      # the rift seen from the side: half as tall as wide
 
 
 def lerp(a, b, t):
@@ -23,17 +25,17 @@ def lerp(a, b, t):
 
 
 def sky(img, rng):
-    """Dusk: deep blue at the top, violet toward the rift, a few stars."""
+    """Dusk: deep blue at the top, violet toward the rift below, a few stars."""
     for y in range(N):
         for x in range(N):
             t = y / N
             c = lerp((18, 16, 48), (70, 52, 120), t)
-            d = math.hypot(x - RIFT[0], y - RIFT[1])
+            d = math.hypot(x - RIFT[0], (y - RIFT[1]) / 0.7)
             glow = max(0.0, 1 - d / 34) ** 2
             img.putpixel((x, y), lerp(c, (150, 70, 190), glow * 0.7) + (255,))
     for _ in range(40):
-        x, y = rng.randrange(N), rng.randrange(N - 20)
-        if math.hypot(x - RIFT[0], y - RIFT[1]) > 20:
+        x, y = rng.randrange(N), rng.randrange(N - 24)
+        if math.hypot(x - RIFT[0], y - RIFT[1]) > 22:
             img.putpixel((x, y), lerp(img.getpixel((x, y))[:3], (255, 244, 220), rng.uniform(0.4, 1)) + (255,))
 
 
@@ -50,7 +52,7 @@ def rift(img, rng):
     # shards: wedges between jittered rays, broken across at jittered rings
     rays = 9
     angles = [i * 2 * math.pi / rays + rng.uniform(-0.18, 0.18) for i in range(rays)]
-    rings = [0, 8, 18]
+    rings = [0, 8, 17]
     mask = Image.new("L", (N, N), 0)
     rims = []
     for i in range(rays):
@@ -62,10 +64,10 @@ def rift(img, rng):
             if r1 <= r0:
                 continue
             k = 1.0 - 0.06 * j   # the panes shrink a little apart, so the gaps between them show
-            pts = [(cx + r0 * math.cos(a0 + 0.04) * k, cy + r0 * math.sin(a0 + 0.04) * 0.85 * k),
-                   (cx + r1 * math.cos(a0 + 0.04), cy + r1 * math.sin(a0 + 0.04) * 0.85),
-                   (cx + r1 * math.cos(a1 - 0.04), cy + r1 * math.sin(a1 - 0.04) * 0.85),
-                   (cx + r0 * math.cos(a1 - 0.04) * k, cy + r0 * math.sin(a1 - 0.04) * 0.85 * k)]
+            pts = [(cx + r0 * math.cos(a0 + 0.04) * k, cy + r0 * math.sin(a0 + 0.04) * SQUASH * k),
+                   (cx + r1 * math.cos(a0 + 0.04), cy + r1 * math.sin(a0 + 0.04) * SQUASH),
+                   (cx + r1 * math.cos(a1 - 0.04), cy + r1 * math.sin(a1 - 0.04) * SQUASH),
+                   (cx + r0 * math.cos(a1 - 0.04) * k, cy + r0 * math.sin(a1 - 0.04) * SQUASH * k)]
             if j == len(rings) - 2 and rng.random() < 0.15:
                 continue   # a pane that is missing
             ImageDraw.Draw(mask).polygon(pts, fill=255)
@@ -83,20 +85,20 @@ def rift(img, rng):
         for _ in range(rng.randint(4, 6)):
             ang += rng.uniform(-0.35, 0.35)
             x += 4 * math.cos(ang)
-            y += 4 * math.sin(ang) * 0.85
+            y += 4 * math.sin(ang) * SQUASH
             pts.append((x, y))
         g.line(pts, fill=(170, 60, 240, 70), width=3)
         g.line(pts, fill=(255, 220, 255, 255), width=1)
     img.alpha_composite(glow)
     for r, c in ((4, (190, 110, 255, 120)), (2, (240, 190, 255, 220)), (1, (255, 255, 255, 255))):
-        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=c)
+        d.ellipse((cx - r, cy - r * SQUASH, cx + r, cy + r * SQUASH), fill=c)
 
 
 def island(img, rng):
-    """The island: grass on top, a band of dirt, then stone tapering to a point; a tree, a few
-    rocks breaking off its underside, and two little fragments drifting by."""
+    """The island: grass on top, a band of dirt, then stone tapering to a point over the rift; a tree,
+    a few rocks breaking off its underside, and two little fragments drifting by."""
     d = ImageDraw.Draw(img)
-    cx, top, half = 32, 40, 22
+    cx, top, half = 32, 24, 22
 
     def body(cx, top, half, depth, tree):
         for x in range(cx - half, cx + half + 1):
@@ -132,14 +134,14 @@ def island(img, rng):
             d.rectangle((cx + 11, top - 2, cx + 13, top - 1), fill=(130, 128, 136, 255))
             d.point((cx + 9, top - 3), fill=(176, 174, 182, 255))
 
-    body(cx, top, half, 17, True)
-    body(9, 30, 4, 4, False)
-    body(56, 34, 5, 5, False)
-    # rocks breaking away below, and falling grit
-    for (x, y, s) in ((26, 60, 2), (37, 62, 1), (31, 63, 1), (44, 56, 1)):
+    body(cx, top, half, 15, True)
+    body(9, 16, 4, 4, False)
+    body(56, 20, 5, 5, False)
+    # rocks breaking away from the underside's sides, clear of the rift
+    for (x, y, s) in ((15, 33, 1), (49, 34, 1), (12, 38, 1)):
         d.rectangle((x, y, x + s, y + s), fill=(96, 94, 104, 255))
     # a golden link from the island to the little fragment on the right, as the magic links run
-    pts = [(50, 47), (53, 46), (55, 43), (56, 40)]
+    pts = [(50, 31), (53, 30), (55, 27), (56, 26)]
     d.line(pts, fill=(255, 210, 110, 200))
     for p in pts[1:3]:
         d.point(p, fill=(255, 245, 200, 255))
@@ -168,7 +170,7 @@ def icon():
     rng = random.Random(211)
     img = Image.new("RGBA", (N, N))
     sky(img, rng)
-    rift(img, rng)
+    rift(img, rng)     # first, so the island is in front of the cracks running up behind it
     island(img, rng)
     fog(img, rng)
     frame(img)

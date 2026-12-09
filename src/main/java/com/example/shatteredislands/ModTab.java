@@ -27,8 +27,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The mod's own creative tab, with every item of the mod but the books (which have a tab of their own, see
- * {@link #BOOKS_TAB}), in sections, each starting on a new row
+ * The mod's own creative tab, with every item of the mod, in sections, each starting on a new row
  * under a banner (drawn by client/TabSections). It stays hidden, and so do the mod's items in the
  * search tab, JEI and EMI, until the player has been to the Shattered Islands (see Discovery).
  */
@@ -41,9 +40,6 @@ public final class ModTab {
             return Component.translatable("shatteredislands.tab." + id);
         }
     }
-
-    /** The section that has a tab of its own, {@link #BOOKS_TAB}, rather than a place in {@link #TAB}. */
-    public static final String LORE = "lore";
 
     public static final List<Section> SECTIONS;
 
@@ -71,7 +67,7 @@ public final class ModTab {
                         SwordRifts.PEDESTALS.get(2), SwordRifts.PEDESTALS.get(3), SwordRifts.PEDESTALS.get(4),
                         Wings.SOLARIUM_STRUT, Wings.SUNHEART, Wings.SOLARIUM_WINGS)),
                 new Section("sunstone", sunstone),
-                new Section(LORE, lore()),
+                new Section("lore", lore()),
                 new Section("creatures", List.of(ModEntities.SHATTERED_PIG_SPAWN_EGG, ModEntities.SHATTERED_COW_SPAWN_EGG,
                         ModEntities.SHATTERED_SHEEP_SPAWN_EGG)));
     }
@@ -94,30 +90,10 @@ public final class ModTab {
                         // An empty tab is not shown at all.
                         if (shown) {
                             for (Section section : SECTIONS) {
-                                if (section.id().equals(LORE)) {
-                                    continue;  // in the books tab
-                                }
                                 for (ItemLike item : section.items()) {
                                     if (!secretHidden(item.asItem())) {
                                         output.accept(item);
                                     }
-                                }
-                            }
-                        }
-                    })
-                    .build());
-
-    /** The books and the Torn Note, in a tab of their own next to the mod's tab, shown with it. */
-    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> BOOKS_TAB = TABS.register("shattered_islands_books",
-            () -> CreativeModeTab.builder()
-                    .title(Component.translatable("itemGroup.shatteredislands.books"))
-                    .icon(() -> new ItemStack(Lore.BOOKS.get(0).get()))
-                    .withTabsBefore(TAB.getKey())
-                    .displayItems((parameters, output) -> {
-                        if (shown) {
-                            for (Section section : SECTIONS) {
-                                if (section.id().equals(LORE)) {
-                                    section.items().forEach(output::accept);
                                 }
                             }
                         }

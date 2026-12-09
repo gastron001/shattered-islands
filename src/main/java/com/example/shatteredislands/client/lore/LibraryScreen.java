@@ -7,7 +7,6 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
@@ -19,6 +18,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 
+import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -135,6 +135,16 @@ public class LibraryScreen extends Screen {
         }
     }
 
+    /** The inventory key goes back to the inventory, as Escape does. */
+    @Override
+    public boolean keyPressed(int key, int scanCode, int modifiers) {
+        if (minecraft.options.keyInventory.matches(key, scanCode)) {
+            onClose();
+            return true;
+        }
+        return super.keyPressed(key, scanCode, modifiers);
+    }
+
     @Override
     public void onClose() {
         minecraft.setScreen(parent);
@@ -217,9 +227,10 @@ public class LibraryScreen extends Screen {
          */
         void place() {
             int left = screen.getGuiLeft(), top = screen.getGuiTop();
+            List<int[]> taken = IpnButtons.bounds();
             for (int[] spot : SPOTS) {
                 int x = left + spot[0], y = top + spot[1];
-                if (x >= 0 && y >= 0 && x + width <= screen.width && y + height <= screen.height && isFree(x, y)) {
+                if (x >= 0 && y >= 0 && x + width <= screen.width && y + height <= screen.height && isFree(x, y, taken)) {
                     setPosition(x, y);
                     return;
                 }
@@ -227,15 +238,89 @@ public class LibraryScreen extends Screen {
             setPosition(left + SPOTS[0][0], top + SPOTS[0][1]);  // nowhere free: the usual spot
         }
 
-        private boolean isFree(int x, int y) {
+        private boolean isFree(int x, int y, List<int[]> taken) {
             for (var child : screen.children()) {
                 if (child != this && child instanceof net.minecraft.client.gui.components.AbstractWidget other && other.visible
-                        && x < other.getX() + other.getWidth() && other.getX() < x + width
-                        && y < other.getY() + other.getHeight() && other.getY() < y + height) {
+                        && overlaps(x, y, other.getX(), other.getY(), other.getWidth(), other.getHeight())) {
+                    return false;
+                }
+            }
+            for (int[] r : taken) {
+                if (overlaps(x, y, r[0], r[1], r[2], r[3])) {
                     return false;
                 }
             }
             return true;
+        }
+
+        private boolean overlaps(int x, int y, int ox, int oy, int ow, int oh) {
+            return x < ox + ow && ox < x + width && y < oy + oh && oy < y + height;
+        }
+
+        /** How far the backing reaches round the button, and how far over the inventory's edge it runs. */
+        private static final int PAD = 4, JOIN = 5;
+        /** The shelf's own woods: a dark outline, the board, its lit and shaded edges, the grain, a nail. */
+        private static final int WOOD_EDGE = 0xFF24160C, WOOD = 0xFF7A5430, WOOD_LIGHT = 0xFF9C7044,
+                WOOD_SHADE = 0xFF4A3018, GRAIN = 0xFF664424, NAIL = 0xFFB0A898, NAIL_SHADE = 0xFF5A544C;
+
+        /**
+         * Outside the inventory, a wooden board behind the button, in the shelf's woods, nailed over the
+         * inventory's edge, so the button is held up by it rather than floating beside it. Nothing inside.
+         */
+        private void drawBacking(GuiGraphics graphics, int x, int y) {
+            int left = screen.getGuiLeft(), top = screen.getGuiTop();
+            int right = left + screen.getXSize();
+            int x0 = x - PAD, y0 = y - PAD, x1 = x + width + PAD, y1 = y + height + PAD;
+            boolean east = x >= right, west = x + width <= left, north = y + height <= top;
+            if (!east && !west && !north) {
+                return;
+            }
+            // Reach back over the inventory's edge.
+            if (east) {
+                x0 = right - JOIN;
+            } else if (west) {
+                x1 = left + JOIN;
+            } else {
+                y1 = top + JOIN;
+            }
+            // The board: outline with its corners cut, lit top and left, shaded bottom and right.
+            graphics.fill(x0 + 1, y0, x1 - 1, y1, WOOD_EDGE);
+            graphics.fill(x0, y0 + 1, x1, y1 - 1, WOOD_EDGE);
+            graphics.fill(x0 + 1, y0 + 1, x1 - 1, y1 - 1, WOOD);
+            // Grain along its length (across if it hangs from the top), broken here and there.
+            if (north) {
+                for (int gx = x0 + 4; gx < x1 - 2; gx += 4) {
+                    int gap = y0 + 3 + Math.floorMod(gx * 7, Math.max(1, y1 - y0 - 6));
+                    graphics.fill(gx, y0 + 2, gx + 1, gap, GRAIN);
+                    graphics.fill(gx, gap + 2, gx + 1, y1 - 2, GRAIN);
+                }
+            } else {
+                for (int gy = y0 + 4; gy < y1 - 2; gy += 4) {
+                    int gap = x0 + 3 + Math.floorMod(gy * 7, Math.max(1, x1 - x0 - 6));
+                    graphics.fill(x0 + 2, gy, gap, gy + 1, GRAIN);
+                    graphics.fill(gap + 2, gy, x1 - 2, gy + 1, GRAIN);
+                }
+            }
+            graphics.fill(x0 + 1, y0 + 1, x1 - 1, y0 + 2, WOOD_LIGHT);
+            graphics.fill(x0 + 1, y0 + 1, x0 + 2, y1 - 1, WOOD_LIGHT);
+            graphics.fill(x0 + 1, y1 - 2, x1 - 1, y1 - 1, WOOD_SHADE);
+            graphics.fill(x1 - 2, y0 + 1, x1 - 1, y1 - 1, WOOD_SHADE);
+            // Two nails where it lies over the inventory.
+            if (east) {
+                nail(graphics, x0 + 2, y0 + 3);
+                nail(graphics, x0 + 2, y1 - 5);
+            } else if (west) {
+                nail(graphics, x1 - 4, y0 + 3);
+                nail(graphics, x1 - 4, y1 - 5);
+            } else {
+                nail(graphics, x0 + 3, y1 - 4);
+                nail(graphics, x1 - 5, y1 - 4);
+            }
+        }
+
+        private static void nail(GuiGraphics graphics, int x, int y) {
+            graphics.fill(x, y, x + 2, y + 2, NAIL_SHADE);
+            graphics.fill(x, y, x + 1, y + 1, NAIL);
         }
 
         @Override
@@ -246,10 +331,11 @@ public class LibraryScreen extends Screen {
         @Override
         protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
             place();
-            setTooltip(Tooltip.create(Component.translatable("shatteredislands.library.button")
+            setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("shatteredislands.library.button")
                     .append("\n").append(Component.translatable("shatteredislands.library.count", FOUND.size(), Lore.BOOKS.size() + 1)
                             .withStyle(ChatFormatting.GRAY))));
             int x = getX(), y = getY();
+            drawBacking(graphics, x, y);
             // A little shelf: its sides, its board, and a spine for each found, the note pinned at its end.
             graphics.fill(x, y, x + 20, y + 18, isHoveredOrFocused() ? 0xFF6E4A2A : 0xFF4A3018);
             graphics.fill(x + 1, y + 1, x + 19, y + 15, 0xFF24160C);
@@ -273,6 +359,66 @@ public class LibraryScreen extends Screen {
         @Override
         protected void updateWidgetNarration(NarrationElementOutput output) {
             defaultButtonNarrationText(output);
+        }
+    }
+
+    /**
+     * Inventory Profiles Next draws its buttons (sort, sort in columns and rows, move...) itself, not as the
+     * screen's widgets, so they are looked up in its own list, by reflection so it need not be installed:
+     * {x, y, width, height} on screen of each one showing. Nothing if it is missing or has changed.
+     */
+    private static final class IpnButtons {
+        private static final int MAX_SIZE = 40;  // bigger than any button: a holder of buttons, not one
+        private static boolean failed = !net.neoforged.fml.ModList.get().isLoaded("inventoryprofilesnext");
+        private static Object handler;
+        private static java.lang.reflect.Method currentWidgets, visible, children, screenX, screenY, widgetWidth, widgetHeight;
+
+        static List<int[]> bounds() {
+            List<int[]> out = new java.util.ArrayList<>();
+            if (failed) {
+                return out;
+            }
+            try {
+                if (handler == null) {
+                    Class<?> handlerClass = Class.forName("org.anti_ad.mc.ipnext.gui.inject.ContainerScreenEventHandler");
+                    handler = handlerClass.getField("INSTANCE").get(null);
+                    currentWidgets = handlerClass.getMethod("getCurrentWidgets");
+                    Class<?> widget = Class.forName("org.anti_ad.mc.common.gui.widgets.Widget");
+                    visible = widget.getMethod("getVisible");
+                    children = widget.getMethod("getChildren");
+                    screenX = widget.getMethod("getScreenX");
+                    screenY = widget.getMethod("getScreenY");
+                    widgetWidth = widget.getMethod("getWidth");
+                    widgetHeight = widget.getMethod("getHeight");
+                }
+                Object roots = currentWidgets.invoke(handler);
+                if (roots instanceof List<?> list) {
+                    for (Object root : list) {
+                        collect(root, out);
+                    }
+                }
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                failed = true;  // not as expected: carry on without
+                out.clear();
+            }
+            return out;
+        }
+
+        private static void collect(Object widget, List<int[]> out) throws ReflectiveOperationException {
+            if (!(Boolean) visible.invoke(widget)) {
+                return;
+            }
+            List<?> inner = (List<?>) children.invoke(widget);
+            if (inner.isEmpty()) {
+                int w = (Integer) widgetWidth.invoke(widget), h = (Integer) widgetHeight.invoke(widget);
+                if (w > 0 && h > 0 && w <= MAX_SIZE && h <= MAX_SIZE) {
+                    out.add(new int[]{(Integer) screenX.invoke(widget), (Integer) screenY.invoke(widget), w, h});
+                }
+                return;
+            }
+            for (Object child : inner) {
+                collect(child, out);
+            }
         }
     }
 
