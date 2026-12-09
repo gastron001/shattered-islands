@@ -75,6 +75,7 @@ public final class ModTab {
     private static List<ItemLike> lore() {
         List<ItemLike> lore = new ArrayList<>(Lore.BOOKS);
         lore.add(0, Lore.NOTE);
+        lore.add(Lore.LEGEND);
         return lore;
     }
 
@@ -91,7 +92,10 @@ public final class ModTab {
                         if (shown) {
                             for (Section section : SECTIONS) {
                                 for (ItemLike item : section.items()) {
-                                    if (!secretHidden(item.asItem())) {
+                                    if (item == Lore.LEGEND) {
+                                        // Unwritten: it writes itself when taken, without scheduling a rift (Legend#creative).
+                                        output.accept(com.example.shatteredislands.lore.Legend.creative());
+                                    } else if (!secretHidden(item.asItem())) {
                                         output.accept(item);
                                     }
                                 }

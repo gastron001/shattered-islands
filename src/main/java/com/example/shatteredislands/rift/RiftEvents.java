@@ -78,12 +78,18 @@ public final class RiftEvents {
     private static final int MESSAGE_TICKS = 110;
 
     /**
-     * The highest a rift may be: another mod in the modpack this is made for needs the sky above kept free.
-     * A rift saved higher (before this limit) is brought down to it (RiftData).
+     * With Do U Know De Y installed, which needs the sky above y=249 kept free, rifts keep below it
+     * (y=220-249); without it they open where they used to, higher up (y=285-315).
      */
-    public static final int CEILING = 249;
-    /** How far below the ceiling a rift may open, at random: from y=220 up to y=249. */
-    public static final int HEIGHT_SPREAD = 29;
+    public static final boolean LOW_SKY = net.neoforged.fml.ModList.get().isLoaded("douknowdey");
+    /** The highest a rift may be, with Do U Know De Y and without. */
+    public static final int LOW_CEILING = 249, HIGH_CEILING = 315;
+    public static final int CEILING = LOW_SKY ? LOW_CEILING : HIGH_CEILING;
+    /**
+     * How far below the ceiling a rift may open, at random. A rift's saved height is moved between the
+     * two ranges by the difference of the ceilings as the mod comes and goes (RiftData#all).
+     */
+    public static final int HEIGHT_SPREAD = LOW_SKY ? 29 : 30;
     /** The middle of that, for rifts saved before their heights were kept. */
     public static final int HEIGHT = CEILING - HEIGHT_SPREAD / 2;
 
@@ -225,6 +231,26 @@ public final class RiftEvents {
         PacketDistributor.sendToAllPlayers(skyPayload(server));
         source.sendSuccess(() -> Component.translatable("shatteredislands.rift.removed", x, y, z), true);
         return 1;
+    }
+
+    /**
+     * A rift event at x, z, as the command starts one, at a random height; for the legend's prophecy
+     * (lore/Legend). Nothing if the world has a rift already.
+     *
+     * @return whether it started
+     */
+    public static boolean startAt(MinecraftServer server, int x, int z) {
+        RiftData data = RiftData.get(server.overworld());
+        if (data.all().length >= 3) {
+            return false;
+        }
+        int y = CEILING - server.overworld().getRandom().nextInt(HEIGHT_SPREAD + 1);
+        data.add(x, y, z);
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            server.getCommands().sendCommands(player);
+        }
+        start(server, x, y, z);
+        return true;
     }
 
     public static void start(MinecraftServer server, int x, int y, int z) {

@@ -49,6 +49,16 @@ public final class Lore {
     public static final DeferredItem<LoreBookItem> NOTE = ITEMS.register("shattered_note",
             () -> new LoreBookItem(NOTE_VOLUME, new Item.Properties().stacksTo(1)));
 
+    /**
+     * The legend from the stronghold library (Legend), read like the books as "volume" {@link #LEGEND_VOLUME}
+     * (assets/shatteredislands/lore/volume_5.json, drawn by tools/make_legend_book.py). Its pages that change
+     * with the world (when, where) are written into the item itself, as WRITTEN_BOOK_CONTENT; the screen takes
+     * them from there. Not one of the four; the creative tab holds it unwritten (ModTab), so it writes its prophecy when had.
+     */
+    public static final int LEGEND_VOLUME = 5;
+    public static final DeferredItem<LoreBookItem> LEGEND = ITEMS.register("legend",
+            () -> new LoreBookItem(LEGEND_VOLUME, new Item.Properties().stacksTo(1).rarity(Rarity.RARE)));
+
     private Lore() {}
 
     private static DeferredItem<LoreBookItem> book(int volume) {

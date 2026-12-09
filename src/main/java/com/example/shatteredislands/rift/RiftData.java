@@ -54,11 +54,26 @@ public class RiftData extends SavedData {
         int[] out = new int[count * 3];
         for (int i = 0; i < count; i++) {
             out[i * 3] = positions[i * 2];
-            // Not above the ceiling, also for a rift saved higher before there was one.
-            out[i * 3 + 1] = Math.min(i < heights.length ? heights[i] : RiftEvents.HEIGHT, RiftEvents.CEILING);
+            out[i * 3 + 1] = height(i < heights.length ? heights[i] : RiftEvents.HEIGHT);
             out[i * 3 + 2] = positions[i * 2 + 1];
         }
         return out;
+    }
+
+    /**
+     * Where a rift saved at {@code y} is now. Rifts open low (up to y=249) with Do U Know De Y and high
+     * (from y=285) without it (see RiftEvents#LOW_SKY); one saved in the other range is moved into this
+     * one, by the difference of the ceilings, so it comes back where it was if the mod goes again. The
+     * saved height itself is left as it is. Never above the ceiling.
+     */
+    private static int height(int y) {
+        int shift = RiftEvents.HIGH_CEILING - RiftEvents.LOW_CEILING;
+        if (RiftEvents.LOW_SKY && y > RiftEvents.LOW_CEILING) {
+            y -= shift;
+        } else if (!RiftEvents.LOW_SKY && y <= RiftEvents.LOW_CEILING) {
+            y += shift;
+        }
+        return Math.min(y, RiftEvents.CEILING);
     }
 
     public void add(int x, int y, int z) {

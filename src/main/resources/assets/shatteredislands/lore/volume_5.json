@@ -1,0 +1,163 @@
+{
+ "background": "lore_legend",
+ "ink": "#3A2A1C",
+ "heading": "#6A4A1E",
+ "faded": "#7A6A58",
+ "hand": {
+  "font": "shatteredislands:hand_legend",
+  "tight": 1.0,
+  "jitter": 0.15
+ },
+ "cover": {
+  "background": "lore_legend_cover",
+  "ink": "#E6C27A",
+  "heading": "#F0D08A",
+  "hand": {
+   "font": "shatteredislands:hand_legend",
+   "tight": 1.0
+  },
+  "elements": [
+   {
+    "gap": 14
+   },
+   {
+    "title": "item.shatteredislands.legend"
+   }
+  ]
+ },
+ "unnumbered": [
+  1
+ ],
+ "pages": [
+  [
+   {
+    "gap": 34
+   },
+   {
+    "image": "lore/legend_islands",
+    "width": 120,
+    "height": 90
+   }
+  ],
+  [
+   {
+    "gap": 6
+   },
+   {
+    "title": "item.shatteredislands.legend"
+   },
+   {
+    "gap": 8
+   },
+   {
+    "text": "shatteredislands.legend.page1"
+   }
+  ],
+  [
+   {
+    "image": "lore/legend_valley",
+    "width": 120,
+    "height": 52
+   },
+   {
+    "gap": 4
+   },
+   {
+    "text": "shatteredislands.legend.page2"
+   }
+  ],
+  [
+   {
+    "text": "shatteredislands.legend.page3"
+   }
+  ],
+  [
+   {
+    "image": "lore/legend_stars",
+    "width": 120,
+    "height": 50
+   },
+   {
+    "gap": 4
+   },
+   {
+    "text": "shatteredislands.legend.page4"
+   }
+  ],
+  [
+   {
+    "image": "lore/legend_egg",
+    "width": 90,
+    "height": 56
+   },
+   {
+    "gap": 4
+   },
+   {
+    "text": "shatteredislands.legend.page5"
+   }
+  ],
+  [
+   {
+    "text": "shatteredislands.legend.page6"
+   }
+  ],
+  [
+   {
+    "image": "lore/legend_rising",
+    "width": 120,
+    "height": 56
+   },
+   {
+    "gap": 4
+   },
+   {
+    "text": "shatteredislands.legend.page7"
+   }
+  ],
+  [
+   {
+    "text": "shatteredislands.legend.page8"
+   }
+  ],
+  [
+   {
+    "image": "lore/legend_sword",
+    "width": 80,
+    "height": 64
+   },
+   {
+    "gap": 4
+   },
+   {
+    "text": "shatteredislands.legend.page9"
+   }
+  ],
+  [
+   {
+    "gap": 10
+   },
+   {
+    "text": "shatteredislands.legend.when",
+    "from_book": true
+   }
+  ],
+  [
+   {
+    "gap": 10
+   },
+   {
+    "text": "shatteredislands.legend.where",
+    "from_book": true
+   }
+  ],
+  [
+   {
+    "gap": 10
+   },
+   {
+    "text": "shatteredislands.legend.end"
+   }
+  ]
+ ]
+}

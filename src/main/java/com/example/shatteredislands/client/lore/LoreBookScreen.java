@@ -33,6 +33,7 @@ import org.slf4j.Logger;
 import java.io.Reader;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Reads one of the four books of the Shattered Islands, open, two pages at a time. Each book's
@@ -109,6 +110,7 @@ public class LoreBookScreen extends Screen {
     private static final int TURNING = 0xFF9A3FE0;
     /** The closed book, or null; and what is special about some openings and pages (see above). */
     private JsonObject cover;
+    private final Map<String, Component> fromBook = new java.util.HashMap<>();
     private final java.util.Map<Integer, ResourceLocation> openings = new java.util.HashMap<>();
     private final java.util.Set<Integer> unnumbered = new java.util.HashSet<>();
     private static final int LEAF_W = 148, LEAF_H = 182;
@@ -155,15 +157,35 @@ public class LoreBookScreen extends Screen {
         }
     }
 
-    private LoreBookScreen(int volume) {
+    private LoreBookScreen(int volume, net.minecraft.world.item.ItemStack stack) {
         super(Component.translatable(volume == com.example.shatteredislands.lore.Lore.NOTE_VOLUME ? "item.shatteredislands.shattered_note"
+                : volume == com.example.shatteredislands.lore.Lore.LEGEND_VOLUME ? "item.shatteredislands.legend"
                 : "item.shatteredislands.shattered_chronicle_" + volume));
         this.volume = volume;
+        // Pages written into this very book (the legend's when and where), by their key: "from_book" elements.
+        var content = stack.get(net.minecraft.core.component.DataComponents.WRITTEN_BOOK_CONTENT);
+        if (content != null) {
+            for (Component page : content.getPages(false)) {
+                if (page.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t) {
+                    fromBook.put(t.getKey(), page);
+                }
+            }
+        }
         load();
     }
 
     public static void open(int volume) {
-        Minecraft.getInstance().setScreen(new LoreBookScreen(volume));
+        open(volume, net.minecraft.world.item.ItemStack.EMPTY);
+    }
+
+    public static void open(int volume, net.minecraft.world.item.ItemStack stack) {
+        Minecraft.getInstance().setScreen(new LoreBookScreen(volume, stack));
+    }
+
+    /** A page's words: written into the book itself if it holds them (with what they name), else as the layout says. */
+    private Component words(JsonObject e, String key) {
+        Component own = e.has("from_book") ? fromBook.get(key) : null;
+        return own != null ? own : Component.translatable(key);
     }
 
     private void load() {
@@ -417,6 +439,7 @@ public class LoreBookScreen extends Screen {
         }
         // Kept open long enough on its last opening, the book has been read to its end (Discovery#bookDone).
         if (!single && understood >= 1 && spread == spreads() - 1 && !asked.contains("finished")
+                && volume <= com.example.shatteredislands.lore.Lore.BOOKS.size()
                 && (ModTab.discovered() & Discovery.bookDone(volume)) == 0 && Util.getMillis() - spreadSince > LEARN_MILLIS) {
             asked.add("finished");
             PacketDistributor.sendToServer(new Discovery.ReadPayload(volume, Discovery.FINISHED));
@@ -435,7 +458,8 @@ public class LoreBookScreen extends Screen {
         ink = colour(cover, "ink", ink);
         heading = colour(cover, "heading", heading);
         Hand pageHand = bookHand;
-        bookHand = null;   // a cover's name is printed or tooled, not written
+        // A cover's name is printed or tooled, not written; unless the cover says in what hand it was tooled.
+        bookHand = cover.has("hand") ? Hand.of(cover.getAsJsonObject("hand")) : null;
         drawElements(graphics, cover.getAsJsonArray("elements"), -1, left + (BOOK_W - PAGE_W) / 2, mouseX, mouseY);
         bookHand = pageHand;
         ink = pageInk;
@@ -586,7 +610,7 @@ public class LoreBookScreen extends Screen {
             return y + LINE + 4;
         }
         if (e.has("text")) {
-            Component text = written(Component.translatable(e.get("text").getAsString()));
+            Component text = written(words(e, e.get("text").getAsString()));
             int wobble = e.has("wobble") ? e.get("wobble").getAsInt() : 0;
             boolean center = e.has("center") && e.get("center").getAsBoolean();
             int colour = wobble >= 3 ? MAD : colour(e, "ink", ink);

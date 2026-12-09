@@ -64,7 +64,20 @@ public class LibraryScreen extends Screen {
     private static final ResourceLocation SHEET = ResourceLocation.fromNamespaceAndPath(ShatteredIslands.MOD_ID, "textures/gui/library.png");
     private static final int CABINET_W = 150, CABINET_H = 124, SHELF_Y = 104;
     /** Each book's spine (width, height), and where it stands on the shelf (from the cabinet's left). */
-    private static final int[][] SPINES = {{20, 70, 18}, {18, 62, 46}, {14, 52, 74}, {22, 72, 100}};
+    private static final int[][] SPINES = {{20, 70, 36}, {18, 62, 62}, {14, 52, 86}, {22, 72, 108}};
+    /** The legend (lore/Legend), when anyone has had it: its spine, drawn here, at the shelf's left end. */
+    private static final int LEGEND_W = 16, LEGEND_H = 60, LEGEND_X = 14;
+    private static ItemStack legend = ItemStack.EMPTY;
+
+    /** The legend as written, from the server (empty until anyone has had it). */
+    public static void setLegend(ItemStack book) {
+        legend = book;
+    }
+
+    @SubscribeEvent
+    static void onLoggingOut(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {
+        legend = ItemStack.EMPTY;  // another world has its own (or none)
+    }
     private static final int NOTE_U = 100, NOTE_V = 128, NOTE_W = 32, NOTE_H = 48;
     /** Where the note's cell sits on the cabinet's side, and the pin through its corner within it (NOTE_PIN there). */
     private static final int NOTE_X = CABINET_W - 8, NOTE_Y = 8, PIN_X = 6, PIN_Y = 4;
@@ -101,6 +114,9 @@ public class LibraryScreen extends Screen {
             addRenderableWidget(new Volume(volume, cx + spine[2], cy + SHELF_Y - spine[1], spine[0], spine[1],
                     24 * (volume - 1) + (24 - spine[0]) / 2, 128 + 80 - spine[1]));
         }
+        if (!legend.isEmpty()) {
+            addRenderableWidget(new LegendVolume(cx + LEGEND_X, cy + SHELF_Y - LEGEND_H));
+        }
         // The note is pinned by its corner to the cabinet's side.
         addRenderableWidget(new Volume(Lore.NOTE_VOLUME, cx + NOTE_X, cy + NOTE_Y, NOTE_W, NOTE_H, NOTE_U, NOTE_V));
     }
@@ -110,8 +126,8 @@ public class LibraryScreen extends Screen {
         super.render(graphics, mouseX, mouseY, partialTick);
         graphics.drawCenteredString(font, title, cabinetX() + CABINET_W / 2, cabinetY() - 14, 0xFFE8D7A8);
         for (var child : children()) {
-            if (child instanceof Volume volume && volume.isHovered()) {
-                graphics.renderTooltip(font, volume.getMessage(), mouseX, mouseY);
+            if ((child instanceof Volume || child instanceof LegendVolume) && ((AbstractButton) child).isHovered()) {
+                graphics.renderTooltip(font, ((AbstractButton) child).getMessage(), mouseX, mouseY);
             }
         }
     }
@@ -199,9 +215,57 @@ public class LibraryScreen extends Screen {
         }
     }
 
+    /**
+     * The legend on the shelf: a worn leather spine with gilt bands, drawn rather than from the sheet (its
+     * pictures are the four books'). Lifts when pointed at, like the others, and opens as a book.
+     */
+    private final class LegendVolume extends AbstractButton {
+        LegendVolume(int x, int y) {
+            super(x, y, LEGEND_W, LEGEND_H, legend.getHoverName());
+        }
+
+        @Override
+        public void onPress() {
+            LoreBookScreen.open(Lore.LEGEND_VOLUME, legend);
+        }
+
+        @Override
+        public void playDownSound(net.minecraft.client.sounds.SoundManager sounds) {
+            sounds.play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.sounds.SoundEvents.BOOK_PAGE_TURN, 1));
+        }
+
+        @Override
+        protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+            int lift = isHoveredOrFocused() ? 4 : 0;
+            int x = getX(), y = getY() - lift, r = x + width, b = y + height;
+            graphics.fill(x, y, r, b, 0xFF1E1A26);                 // outline
+            graphics.fill(x + 1, y + 1, r - 1, b - 1, 0xFF3E3450);  // leather
+            graphics.fill(x + 1, y + 1, x + 3, b - 1, 0xFF54486A);  // lit edge
+            graphics.fill(r - 3, y + 1, r - 1, b - 1, 0xFF2C2438);  // shaded edge
+            for (int band : new int[]{5, 9, height - 10, height - 6}) {   // gilt bands
+                graphics.fill(x + 1, y + band, r - 1, y + band + 1, 0xFFC89A40);
+            }
+            // A little gilt moon between the bands, and wear along the foot.
+            int cx = x + width / 2, cy = y + height / 2 - 4;
+            graphics.fill(cx - 2, cy - 3, cx + 1, cy + 4, 0xFFD8B060);
+            graphics.fill(cx - 1, cy - 2, cx + 2, cy + 3, 0xFF3E3450);
+            graphics.fill(x + 3, b - 3, r - 3, b - 2, 0xFF5A4E70);
+            if (lift > 0) {
+                graphics.fill(x, b, r, b + lift, 0x60000000);
+            }
+        }
+
+        @Override
+        protected void updateWidgetNarration(NarrationElementOutput output) {
+            defaultButtonNarrationText(output);
+        }
+    }
+
     /** The inventory button's little spines: x, height, width, colour, for each book. */
-    private static final int[][] ICON_SPINES = {{2, 11, 3, 0xFF485040}, {5, 9, 3, 0xFFE2D2A8}, {8, 7, 2, 0xFF604A36},
-            {10, 12, 3, 0xFF6C6256}};
+    private static final int[][] ICON_SPINES = {{4, 11, 3, 0xFF485040}, {7, 9, 3, 0xFFE2D2A8}, {10, 7, 2, 0xFF604A36},
+            {12, 12, 3, 0xFF6C6256}};
+    /** The legend's little spine, at the shelf's left end as in the cabinet: x, height, width, and its gilt band. */
+    private static final int[] ICON_LEGEND = {2, 10, 2, 0xFF3E3450};
 
     /** The book button in the inventory, a little shelf showing what has been found, next to the recipe book's. */
     private static final class OpenButton extends AbstractButton {
@@ -332,7 +396,8 @@ public class LibraryScreen extends Screen {
         protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
             place();
             setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("shatteredislands.library.button")
-                    .append("\n").append(Component.translatable("shatteredislands.library.count", FOUND.size(), Lore.BOOKS.size() + 1)
+                    .append("\n").append(Component.translatable("shatteredislands.library.count",
+                            FOUND.size() + (legend.isEmpty() ? 0 : 1), Lore.BOOKS.size() + 1 + (legend.isEmpty() ? 0 : 1))
                             .withStyle(ChatFormatting.GRAY))));
             int x = getX(), y = getY();
             drawBacking(graphics, x, y);
@@ -346,6 +411,12 @@ public class LibraryScreen extends Screen {
                     graphics.fill(x + s[0], y + 15 - s[1], x + s[0] + s[2], y + 15, s[3]);
                     graphics.fill(x + s[0], y + 15 - s[1], x + s[0] + s[2], y + 16 - s[1], 0x40FFFFFF);
                 }
+            }
+            if (!legend.isEmpty()) {
+                int[] s = ICON_LEGEND;
+                graphics.fill(x + s[0], y + 15 - s[1], x + s[0] + s[2], y + 15, s[3]);
+                graphics.fill(x + s[0], y + 15 - s[1] + 2, x + s[0] + s[2], y + 16 - s[1] + 2, 0xFFC89A40);
+                graphics.fill(x + s[0], y + 12, x + s[0] + s[2], y + 13, 0xFFC89A40);
             }
             if (FOUND.contains(Lore.NOTE_VOLUME)) {
                 graphics.fill(x + 15, y + 3, x + 19, y + 8, 0xFFE4D6B4);
@@ -424,7 +495,7 @@ public class LibraryScreen extends Screen {
 
     @SubscribeEvent
     static void onInventory(ScreenEvent.Init.Post event) {
-        if (event.getScreen() instanceof InventoryScreen inventory && !FOUND.isEmpty()) {
+        if (event.getScreen() instanceof InventoryScreen inventory && (!FOUND.isEmpty() || !legend.isEmpty())) {
             event.addListener(new OpenButton(inventory));
         }
     }

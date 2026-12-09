@@ -30,7 +30,7 @@ public class LoreBookItem extends Item {
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         if (level.isClientSide) {
-            ClientOnly.open(volume);
+            ClientOnly.open(volume, player.getItemInHand(hand));
         }
         return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand), level.isClientSide);
     }
@@ -44,7 +44,7 @@ public class LoreBookItem extends Item {
         String key = "shatteredislands.lore.volume_" + volume;
         tooltip.add(Component.translatable(key + ".subtitle")
                 .withStyle(net.minecraft.ChatFormatting.GRAY, net.minecraft.ChatFormatting.ITALIC));
-        if (com.example.shatteredislands.ModTab.knows(Discovery.bookDone(volume))) {
+        if (volume <= Lore.BOOKS.size() && volume != Lore.NOTE_VOLUME && com.example.shatteredislands.ModTab.knows(Discovery.bookDone(volume))) {
             tooltip.add(Component.empty());
             tooltip.add(Component.translatable(key + ".comment")
                     .withStyle(net.minecraft.ChatFormatting.DARK_AQUA, net.minecraft.ChatFormatting.ITALIC));
@@ -53,8 +53,8 @@ public class LoreBookItem extends Item {
 
     /** Kept apart so the client's screen classes are only touched on the client. */
     private static final class ClientOnly {
-        static void open(int volume) {
-            com.example.shatteredislands.client.lore.LoreBookScreen.open(volume);
+        static void open(int volume, ItemStack stack) {
+            com.example.shatteredislands.client.lore.LoreBookScreen.open(volume, stack);
         }
     }
 }

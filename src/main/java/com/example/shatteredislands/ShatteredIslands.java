@@ -90,6 +90,7 @@ public class ShatteredIslands {
         MagicLinks.register();
         Landmarks.register();
         Library.register();
+        com.example.shatteredislands.lore.Legend.register();
         ModSounds.register(modBus);
         GENERATORS.register(modBus);
         BIOME_SOURCES.register(modBus);
@@ -120,6 +121,12 @@ public class ShatteredIslands {
                 (payload, context) -> com.example.shatteredislands.client.TabSections.setDiscovery(payload.flags()));
         event.registrar("1").playToClient(Library.Payload.TYPE, Library.Payload.STREAM_CODEC,
                 (payload, context) -> com.example.shatteredislands.client.lore.LibraryScreen.set(payload));
+        event.registrar("1").playToClient(com.example.shatteredislands.lore.Legend.CameraPayload.TYPE,
+                com.example.shatteredislands.lore.Legend.CameraPayload.STREAM_CODEC,
+                (payload, context) -> com.example.shatteredislands.client.lore.LegendCamera.follow(payload.entity()));
+        event.registrar("1").playToClient(com.example.shatteredislands.lore.Legend.Payload.TYPE,
+                com.example.shatteredislands.lore.Legend.Payload.STREAM_CODEC,
+                (payload, context) -> com.example.shatteredislands.client.lore.LibraryScreen.setLegend(payload.book()));
         event.registrar("1").playToServer(Library.NotePayload.TYPE, Library.NotePayload.STREAM_CODEC,
                 (payload, context) -> {
                     if (context.player() instanceof net.minecraft.server.level.ServerPlayer player) {
