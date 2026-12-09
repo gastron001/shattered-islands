@@ -30,9 +30,8 @@ import java.util.Map;
  *       the glow settles and the rift's own cracks shoot out again. It stays open from then on.</li>
  * </ol>
  * Each rift gets its own pattern from its position. Uses {@link RiftShape}, larger than the
- * central island's rift since these are seen from far below. An overworld rift sucks magic in: a stream of it
- * drawn up into it from the land around (faintly while it forms, in full once open), and close by, glyphs of
- * it flying in.
+ * central island's rift since these are seen from far below. An overworld rift sucks magic in: once open, ender
+ * particles fly into it from close round it, seen from close by.
  */
 @EventBusSubscriber(modid = ShatteredIslands.MOD_ID, value = Dist.CLIENT)
 public final class OverworldRifts {
@@ -44,6 +43,9 @@ public final class OverworldRifts {
     private static final double FADE_DISTANCE = 200;
     /** Glyphs flying in are drawn within this distance. */
     private static final double PARTICLE_DISTANCE = 96;
+    /** Ender particles a tick, and how far out they start, in blocks (farther ones are bigger). */
+    private static final int PARTICLES = 12;
+    private static final float PARTICLE_MIN = 4, PARTICLE_MAX = 18;
     /** The collapse starts this many seconds before the rift breaks open. */
     private static final float COLLAPSE_LEAD = 3.0f;
     /** How long the cracks take to be pulled in, in seconds; the rest of the lead is a pause. */
@@ -88,7 +90,7 @@ public final class OverworldRifts {
         return shapes.computeIfAbsent(key, k -> {
             long seed = k * 0x9E3779B97F4A7C15L + 0x51F7;
             float spin = (float) ((seed >>> 40) % 360);
-            return new RiftShape(seed, SCALE, CRACK_COUNT, spin).streaming(true, seed);
+            return new RiftShape(seed, SCALE, CRACK_COUNT, spin).streaming(true);
         });
     }
 
@@ -110,7 +112,7 @@ public final class OverworldRifts {
         for (Forming f : forming) {
             float untilBreak = (f.breaksAt() - now) / 1000f;
             if (untilBreak < COLLAPSE_LEAD) {
-                draw(f.x(), f.y(), f.z(), camera, time, collapseState(COLLAPSE_LEAD - untilBreak, time), 0);
+                draw(f.x(), f.y(), f.z(), camera, time, collapseState(COLLAPSE_LEAD - untilBreak, time));
                 continue;
             }
             long growEnd = f.breaksAt() - (long) (COLLAPSE_LEAD * 1000);
@@ -124,12 +126,12 @@ public final class OverworldRifts {
                     0.12f + 0.6f * progress,         // a small glow that swells
                     0.4f + 0.6f * progress,
                     1);
-            draw(f.x(), f.y(), f.z(), camera, time, state, 0.4f * progress);
+            draw(f.x(), f.y(), f.z(), camera, time, state);
         }
 
         for (RiftSky.Spot spot : opened) {
             float t = spot.appearedAt() == 0 ? 1000 : (now - spot.appearedAt()) / 1000f;
-            draw(spot.x(), spot.y(), spot.z(), camera, time, openingState(t), easeOut(Mth.clamp(t / 3, 0, 1)));
+            draw(spot.x(), spot.y(), spot.z(), camera, time, openingState(t));
         }
     }
 
@@ -195,7 +197,7 @@ public final class OverworldRifts {
         return 1 - inv * inv * inv;
     }
 
-    private static void draw(int x, int y, int z, Vec3 camera, float time, RiftShape.State state, float stream) {
+    private static void draw(int x, int y, int z, Vec3 camera, float time, RiftShape.State state) {
         double cx = x + 0.5, cy = y + 0.5, cz = z + 0.5;
         double distance = camera.distanceTo(new Vec3(cx, cy, cz));
         float fade = (float) Mth.clamp((VIEW_DISTANCE - distance) / FADE_DISTANCE, 0, 1);
@@ -205,10 +207,9 @@ public final class OverworldRifts {
         Vector3f centre = new Vector3f((float) (cx - camera.x), (float) (cy - camera.y), (float) (cz - camera.z));
         RiftShape shape = shape(x, z);
         shape.render(centre, new Vector3f(centre).negate(), time, state.withFade(state.fade() * fade));
-        shape.renderStream(centre, new Vector3f(centre).negate(), time, stream * fade);
     }
 
-    /** Close to an open rift: glyphs of magic flying into it, from all round and below. */
+    /** Close to an open rift: ender particles flying into it, from close round it and below. */
     @SubscribeEvent
     static void onClientTick(net.neoforged.neoforge.client.event.ClientTickEvent.Post event) {
         Minecraft minecraft = Minecraft.getInstance();
@@ -222,17 +223,14 @@ public final class OverworldRifts {
             if (minecraft.player.distanceToSqr(cx, cy, cz) > PARTICLE_DISTANCE * PARTICLE_DISTANCE) {
                 continue;
             }
-            for (int n = 0; n < 3; n++) {
+            for (int n = 0; n < PARTICLES; n++) {
+                float reach = PARTICLE_MIN + random.nextFloat() * (PARTICLE_MAX - PARTICLE_MIN);
                 Vector3f from = new Vector3f(random.nextFloat() - 0.5f, -random.nextFloat() * 0.8f, random.nextFloat() - 0.5f)
-                        .normalize().mul(8 + random.nextFloat() * 14);
-                Vector3f into = new Vector3f(random.nextFloat() - 0.5f, random.nextFloat() - 0.5f, random.nextFloat() - 0.5f).mul(6);
+                        .normalize().mul(reach);
+                Vector3f into = new Vector3f(random.nextFloat() - 0.5f, random.nextFloat() - 0.5f, random.nextFloat() - 0.5f).mul(4);
                 // These fly from where they appear (the point plus the offset) to the point.
-                minecraft.level.addAlwaysVisibleParticle(net.minecraft.core.particles.ParticleTypes.ENCHANT,
-                        cx + into.x, cy + into.y, cz + into.z, from.x, from.y, from.z);
-                if (n == 0) {
-                    minecraft.level.addAlwaysVisibleParticle(net.minecraft.core.particles.ParticleTypes.PORTAL,
-                            cx + into.x, cy + into.y, cz + into.z, from.x, from.y, from.z);
-                }
+                RiftParticles.spawn(cx + into.x, cy + into.y, cz + into.z, from.x, from.y, from.z,
+                        reach, PARTICLE_MIN, PARTICLE_MAX);
             }
         }
     }

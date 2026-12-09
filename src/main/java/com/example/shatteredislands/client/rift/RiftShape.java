@@ -31,9 +31,8 @@ import java.util.Random;
  * cracks spreading, the collapse, and the finished rift.
  *
  * <p>Magic streams through a rift one way only ({@link #streaming}): the overworld's rifts suck it in,
- * drawing it up from the land around in glowing streaks that spiral faster and faster into the centre,
- * and the light in their cracks runs inwards; the Shattered Islands' rift pours it out again, streaks
- * shooting out of the centre and slowing as they spread, its cracks' light running outwards. (Which is
+ * and the light in their cracks runs inwards; the Shattered Islands' rift pours it out again, its cracks'
+ * light running outwards. The magic itself is vanilla ender particles, close round the rift. (Which is
  * why the sword took so long to reach our world, against the stream, and the way back is a step.)
  */
 public final class RiftShape {
@@ -99,20 +98,9 @@ public final class RiftShape {
      */
     private record Crack(List<Vector3f> points, List<Float> widths, float startDistance, float mainLength, float reveal) {}
 
-    /** A streak of magic in the stream: its way out from the centre, how far it reaches, its pace and its turn. */
-    private record Mote(Vector3f direction, float reach, float speed, float phase, float swirl, float width) {}
-
-    private static final int MOTES = 60;
-    /** How bright the stream's streaks are at full strength. */
-    private static final float STREAM_BRIGHTNESS = 0.6f;
-    /** Streak length, as a share of its whole journey. */
-    private static final float TAIL = 0.07f;
-
     private final float scale;
-    /** 1: the light in the cracks runs outwards (and the stream pours out); -1: inwards. */
+    /** 1: the light in the cracks runs outwards (the rift pours magic out); -1: inwards. */
     private float flowSign = 1;
-    private boolean inward;
-    private final List<Mote> motes = new ArrayList<>();
     private final List<Pane> panes = new ArrayList<>();
     private final List<Shard> shards = new ArrayList<>();
     private final List<Crack> cracks = new ArrayList<>();
@@ -138,24 +126,12 @@ public final class RiftShape {
     }
 
     /**
-     * Sets which way magic streams through this rift: {@code inward}, drawn in from all round and mostly from
-     * below (an overworld rift, over the land it drains), or out, flung mostly sideways and up (the islands').
+     * Sets which way magic streams through this rift, which is the way the light runs in its cracks:
+     * {@code inward} for an overworld rift, which sucks it in, out for the islands' rift, which pours it out.
+     * The magic itself is vanilla particles (see CentralRift and OverworldRifts).
      */
-    public RiftShape streaming(boolean inward, long seed) {
-        this.inward = inward;
+    public RiftShape streaming(boolean inward) {
         this.flowSign = inward ? -1 : 1;
-        motes.clear();
-        Random random = new Random(seed * 13 + 5);
-        for (int i = 0; i < MOTES; i++) {
-            float a = random.nextFloat() * Mth.TWO_PI;
-            float y = random.nextFloat() * 2 - 1;
-            y = inward ? -Math.abs(y) * 0.9f + 0.25f * random.nextFloat() : y * 0.55f + 0.15f;
-            float flat = Mth.sqrt(Math.max(0, 1 - y * y));
-            Vector3f direction = new Vector3f(Mth.cos(a) * flat, y, Mth.sin(a) * flat).normalize();
-            motes.add(new Mote(direction, 40 + random.nextFloat() * 45, 0.12f + random.nextFloat() * 0.1f,
-                    random.nextFloat(), (random.nextFloat() < 0.5f ? -1 : 1) * (1.2f + random.nextFloat() * 1.6f),
-                    0.25f + random.nextFloat() * 0.35f));
-        }
         return this;
     }
 
@@ -351,69 +327,6 @@ public final class RiftShape {
         RenderSystem.disableBlend();
     }
 
-    /**
-     * The stream of magic (see {@link #streaming}), on top of the rift; {@code strength} from 0 to 1. Nothing if
-     * the rift was given no stream.
-     */
-    public void renderStream(Vector3f centre, Vector3f eye, float time, float strength) {
-        if (strength <= 0.003f || motes.isEmpty()) {
-            return;
-        }
-        Matrix4f matrix = new Matrix4f().translate(centre).scale(scale);
-        Vector3f localEye = new Vector3f(eye).div(scale);
-        RenderSystem.enableBlend();
-        RenderSystem.depthMask(false);
-        RenderSystem.enableDepthTest();
-        RenderSystem.disableCull();
-        RenderSystem.setShaderColor(1, 1, 1, 1);
-        RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
-        RenderSystem.setShader(GameRenderer::getPositionColorShader);
-        BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        Vector3f side = new Vector3f();
-        for (Mote mote : motes) {
-            float u = (time * mote.speed() + mote.phase()) % 1;
-            Vector3f head = streamPoint(mote, u), tail = streamPoint(mote, Math.max(0, u - TAIL));
-            // Seen only on its way: in from nothing far out, gone into the core (or out of it, fading away).
-            float near = 1 - streamDistance(u);
-            float alpha = STREAM_BRIGHTNESS * strength * Mth.sin(Mth.PI * u) * (0.35f + 0.65f * near);
-            if (alpha <= 0.004f) {
-                continue;
-            }
-            new Vector3f(head).sub(tail).cross(new Vector3f(localEye).sub(head), side);
-            if (side.lengthSquared() < 1e-8f) {
-                continue;
-            }
-            side.normalize().mul(mote.width() * (0.6f + 0.6f * near));
-            buffer.addVertex(matrix, head.x + side.x, head.y + side.y, head.z + side.z).setColor(1f, 0.85f, 1f, alpha);
-            buffer.addVertex(matrix, head.x - side.x, head.y - side.y, head.z - side.z).setColor(1f, 0.85f, 1f, alpha);
-            buffer.addVertex(matrix, tail.x, tail.y, tail.z).setColor(0.55f, 0.15f, 1f, 0);
-            buffer.addVertex(matrix, tail.x, tail.y, tail.z).setColor(0.55f, 0.15f, 1f, 0);
-        }
-        draw(buffer);
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.enableCull();
-        RenderSystem.depthMask(true);
-        RenderSystem.disableBlend();
-    }
-
-    /**
-     * How far out a streak is (0 at the centre, 1 at its far end) at {@code u} of its journey: drawn in, it
-     * creeps at first and is pulled ever faster to the centre; poured out, it shoots out and slows.
-     */
-    private float streamDistance(float u) {
-        float t = inward ? u : 1 - u;
-        return 1 - (float) Math.pow(t, 1.8);
-    }
-
-    /** Where a streak is at {@code u} of its journey: along its way, spiralling tighter near the centre. */
-    private Vector3f streamPoint(Mote mote, float u) {
-        float d = streamDistance(u);
-        float radius = 2 + (mote.reach() - 2) * d;
-        float turn = mote.swirl() * (1 - d) * (1 - d);
-        Vector3f dir = mote.direction();
-        float c = Mth.cos(turn), sn = Mth.sin(turn);
-        return new Vector3f(dir.x * c - dir.z * sn, dir.y, dir.x * sn + dir.z * c).mul(radius);
-    }
 
     private static void draw(BufferBuilder buffer) {
         MeshData mesh = buffer.build();

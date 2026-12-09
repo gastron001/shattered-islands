@@ -78,6 +78,16 @@ public final class ArrivalSpot {
         return true;
     }
 
+    /**
+     * A random spot on the central island near its hole, as {@link #placeOnCentralIsland} picks.
+     *
+     * @return the block the feet go in, or null if the dimension does not use the islands generator or no spot was found
+     */
+    public static BlockPos centralSpot(ServerLevel level, RandomSource random) {
+        return level.getChunkSource().getGenerator() instanceof IslandChunkGenerator generator
+                ? findSpot(level, generator, random) : null;
+    }
+
     /** @return the block above the ground at a random spot on the central island, or null if none was found */
     private static BlockPos findSpot(ServerLevel level, IslandChunkGenerator generator, RandomSource random) {
         double min = generator.centerHoleRadius() + MIN_FROM_HOLE;

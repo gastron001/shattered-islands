@@ -1,5 +1,6 @@
 package com.example.shatteredislands.entity;
 
+import com.example.shatteredislands.rift.RiftTravel;
 import com.example.shatteredislands.rift.SwordRifts;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
@@ -153,10 +154,10 @@ public class RiftCut extends Entity {
         }
         ServerLevel there = (ServerLevel) level();
         player.getPersistentData().putLong(COOLDOWN_TAG, now + COOLDOWN);
-        level().playSound(null, getX(), getY() + 1, getZ(), SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 0.8f, 1.3f);
         player.teleportTo(there, arrive.x, arrive.y, arrive.z, arriveYaw, player.getXRot());
         player.resetFallDistance();
-        there.playSound(null, arrive.x, arrive.y + 1, arrive.z, SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 0.8f, 1.3f);
+        // Only for the player who passed, once there.
+        player.playNotifySound(SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, RiftTravel.TRAVEL_VOLUME, 1.3f);
     }
 
     /**

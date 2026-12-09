@@ -1,0 +1,9 @@
+{
+  "asset_name": "shatteredislands_solarium",
+  "description": {
+    "color": "#FFB638",
+    "translate": "trim_material.shatteredislands.solarium"
+  },
+  "ingredient": "shatteredislands:solarium_ingot",
+  "item_model_index": 0.61
+}

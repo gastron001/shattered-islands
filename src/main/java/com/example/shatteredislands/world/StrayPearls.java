@@ -3,6 +3,7 @@ package com.example.shatteredislands.world;
 import com.example.shatteredislands.ModSounds;
 import com.example.shatteredislands.ShatteredIslands;
 import com.example.shatteredislands.rift.RiftMessagePayload;
+import com.example.shatteredislands.rift.RiftTravel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
@@ -70,8 +71,6 @@ public final class StrayPearls {
         if (spot == null) {
             return;  // no islands generator, or no land anywhere near: the pearl is simply gone
         }
-        level.playSound(null, player.getX(), player.getY(), player.getZ(),
-                SoundEvents.PLAYER_TELEPORT, SoundSource.PLAYERS, 1, 1);
         player.stopRiding();
         player.teleportTo(level, spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, player.getYRot(), player.getXRot());
         player.setDeltaMovement(Vec3.ZERO);
@@ -79,8 +78,9 @@ public final class StrayPearls {
         player.resetFallDistance();
         player.hurt(level.damageSources().fall(), PEARL_DAMAGE);
         level.sendParticles(ParticleTypes.REVERSE_PORTAL, player.getX(), player.getY() + 1, player.getZ(), 40, 0.6, 0.8, 0.6, 0.05);
-        level.playSound(null, player.getX(), player.getY(), player.getZ(),
-                ModSounds.RIFT_STATIC.get(), SoundSource.PLAYERS, 0.8f, 0.6f);
+        // Only for the thrower, once there.
+        player.playNotifySound(SoundEvents.PLAYER_TELEPORT, SoundSource.PLAYERS, RiftTravel.TRAVEL_VOLUME, 1);
+        player.playNotifySound(ModSounds.RIFT_STATIC.get(), SoundSource.PLAYERS, RiftTravel.TRAVEL_VOLUME, 0.6f);
         PacketDistributor.sendToPlayer(player, new RiftMessagePayload(
                 Component.translatable("shatteredislands.pearl.returned"), 1, MESSAGE_TICKS));
     }

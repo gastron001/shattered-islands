@@ -16,8 +16,12 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.portal.DimensionTransition;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.levelgen.Heightmap;
+import com.example.shatteredislands.world.ArrivalSpot;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
@@ -45,6 +49,8 @@ public final class RiftTravel {
     private static final int PLATFORM_RADIUS = 25;
     /** Without a platform, landing in the overworld: this many blocks (sideways) from straight below the rift. */
     private static final int LAND_MIN = 6, LAND_MAX = 14;
+    /** How loud the sounds of a trip are; only the traveller hears them. */
+    public static final float TRAVEL_VOLUME = 0.35f;
     /** Tells ArrivalSpot to leave a player where the rift put them. */
     public static final String PLACED_TAG = "shatteredislands_rift_placed";
 
@@ -119,15 +125,17 @@ public final class RiftTravel {
         player.getPersistentData().putIntArray(ORIGIN_TAG, rift);
         leave(player);
         BlockPos platform = findPlatform(sky, CENTRAL_X, CENTRAL_Y, CENTRAL_Z, CENTRAL_REACH);
+        if (platform == null && player.isPassenger()) {
+            // ArrivalSpot cannot move a rider without dismounting them, so the spot is picked here.
+            platform = ArrivalSpot.centralSpot(sky, player.getRandom());
+        }
         if (platform != null) {
-            player.getPersistentData().putBoolean(PLACED_TAG, true);
-            player.teleportTo(sky, platform.getX() + 0.5, platform.getY(), platform.getZ() + 0.5,
-                    yawTowards(platform, CENTRAL_X, CENTRAL_Z), 0);
+            travel(player, sky, platform.getX() + 0.5, platform.getY(), platform.getZ() + 0.5,
+                    yawTowards(platform, CENTRAL_X, CENTRAL_Z), 0, true);
         } else {
             // Over the hole; ArrivalSpot then puts the player on the ground near it.
-            player.teleportTo(sky, CENTRAL_X + 0.5, 125, CENTRAL_Z + 0.5, player.getYRot(), 0);
+            travel(player, sky, CENTRAL_X + 0.5, 125, CENTRAL_Z + 0.5, player.getYRot(), 0, false);
         }
-        arrive(player);
     }
 
     private static void toOverworld(ServerPlayer player) {
@@ -152,9 +160,8 @@ public final class RiftTravel {
         BlockPos platform = findPlatform(overworld, target[0] + 0.5, target[1] + 0.5, target[2] + 0.5, OVERWORLD_REACH);
         if (platform != null) {
             leave(player);
-            player.teleportTo(overworld, platform.getX() + 0.5, platform.getY(), platform.getZ() + 0.5,
-                    yawTowards(platform, target[0] + 0.5, target[2] + 0.5), 0);
-            arrive(player);
+            travel(player, overworld, platform.getX() + 0.5, platform.getY(), platform.getZ() + 0.5,
+                    yawTowards(platform, target[0] + 0.5, target[2] + 0.5), 0, false);
             return;
         }
         RandomSource random = player.getRandom();
@@ -170,7 +177,40 @@ public final class RiftTravel {
         float yaw = (float) (Mth.atan2(-dx, dz) * Mth.RAD_TO_DEG);
         float pitch = (float) (-Mth.atan2(dy, Math.sqrt(dx * dx + dz * dz)) * Mth.RAD_TO_DEG);
         leave(player);
-        player.teleportTo(overworld, x + 0.5, y, z + 0.5, yaw, Math.max(-60, pitch));
+        travel(player, overworld, x + 0.5, y, z + 0.5, yaw, Math.max(-60, pitch), false);
+    }
+
+    /**
+     * Moves the player to another world, together with whatever they ride (a horse, a boat, a
+     * minecart...) and everyone else riding it, then lands them all with {@link #arrive}.
+     *
+     * @param placed true if the spot is final, so ArrivalSpot leaves the players there
+     */
+    private static void travel(ServerPlayer player, ServerLevel to, double x, double y, double z,
+                               float yaw, float pitch, boolean placed) {
+        Entity vehicle = player.getRootVehicle();
+        if (vehicle != player) {
+            List<ServerPlayer> riders = vehicle.getPassengersAndSelf()
+                    .filter(e -> e instanceof ServerPlayer).map(e -> (ServerPlayer) e).toList();
+            if (placed) {
+                riders.forEach(rider -> rider.getPersistentData().putBoolean(PLACED_TAG, true));
+            }
+            // Takes its passengers along and seats them again on the other side.
+            Entity moved = vehicle.changeDimension(new DimensionTransition(to, new Vec3(x, y, z), Vec3.ZERO,
+                    yaw, pitch, DimensionTransition.DO_NOTHING));
+            if (moved != null) {
+                moved.setDeltaMovement(Vec3.ZERO);
+                moved.resetFallDistance();
+                riders.forEach(RiftTravel::arrive);
+                return;
+            }
+            // Something refused the trip (another mod): the player goes alone.
+            riders.forEach(rider -> rider.getPersistentData().remove(PLACED_TAG));
+        }
+        if (placed) {
+            player.getPersistentData().putBoolean(PLACED_TAG, true);
+        }
+        player.teleportTo(to, x, y, z, yaw, pitch);
         arrive(player);
     }
 
@@ -236,16 +276,17 @@ public final class RiftTravel {
         return (float) (Mth.atan2(-(x - from.getX() - 0.5), z - from.getZ() - 0.5) * Mth.RAD_TO_DEG);
     }
 
-    /** A burst and the shatter sound where the player leaves. */
+    /** A burst where the player leaves. */
     private static void leave(ServerPlayer player) {
-        ServerLevel level = player.serverLevel();
-        level.sendParticles(ParticleTypes.REVERSE_PORTAL, player.getX(), player.getY() + 1, player.getZ(),
+        player.serverLevel().sendParticles(ParticleTypes.REVERSE_PORTAL, player.getX(), player.getY() + 1, player.getZ(),
                 60, 0.6, 1, 0.6, 0.3);
-        level.playSound(null, player.getX(), player.getY(), player.getZ(), ModSounds.RIFT_SHATTER.get(),
-                SoundSource.PLAYERS, 1f, 1.2f);
     }
 
-    /** Same where the player comes out, a safe landing, and the cooldown. */
+    /**
+     * Same where the player comes out, a safe landing, and the cooldown. The shatter and static
+     * sounds are played only for the traveller, once they are there (played before, they would be
+     * cut off by the change of world).
+     */
     private static void arrive(ServerPlayer player) {
         player.resetFallDistance();
         player.setDeltaMovement(0, 0, 0);
@@ -253,7 +294,7 @@ public final class RiftTravel {
         ServerLevel level = player.serverLevel();
         level.sendParticles(ParticleTypes.REVERSE_PORTAL, player.getX(), player.getY() + 1, player.getZ(),
                 60, 0.6, 1, 0.6, 0.3);
-        level.playSound(null, player.getX(), player.getY(), player.getZ(), ModSounds.RIFT_STATIC.get(),
-                SoundSource.PLAYERS, 1f, 0.8f);
+        player.playNotifySound(ModSounds.RIFT_SHATTER.get(), SoundSource.PLAYERS, TRAVEL_VOLUME, 1.2f);
+        player.playNotifySound(ModSounds.RIFT_STATIC.get(), SoundSource.PLAYERS, TRAVEL_VOLUME, 0.8f);
     }
 }

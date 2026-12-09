@@ -18,6 +18,7 @@
   },
   "client": [
     "client.CreativeModeInventoryScreenMixin",
+    "client.HumanoidArmorLayerMixin",
     "client.CreativeModeTabsAccessor",
     "client.ItemPickerMenuMixin",
     "client.LevelRendererMixin",

@@ -29,6 +29,7 @@ import com.example.shatteredislands.world.IslandChunkGenerator;
 import com.example.shatteredislands.world.MagicLinks;
 import com.example.shatteredislands.world.MobEdges;
 import com.example.shatteredislands.world.MobRules;
+import com.example.shatteredislands.world.NoBrooms;
 import com.example.shatteredislands.world.NoElytra;
 import com.example.shatteredislands.world.ShatteredPondFeature;
 import com.example.shatteredislands.world.ShatteredTime;
@@ -81,6 +82,7 @@ public class ShatteredIslands {
         CloudCharm.register(modBus);
         SoaringRite.register();
         NoElytra.register();
+        NoBrooms.register();
         ModTab.register(modBus);
         Discovery.register();
         SharedAdvancements.register();

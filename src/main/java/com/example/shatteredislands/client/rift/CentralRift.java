@@ -20,7 +20,7 @@ import org.joml.Vector3f;
 /**
  * The rift hanging in the hole of the central island (see {@link RiftShape} for its look), always
  * fully open. Touching its centre takes a player to the overworld (see RiftTravel). It pours out the magic the
- * overworld's rifts suck in (see RiftShape#streaming): close by, glyphs and sparks fly out of it, it drones, and it
+ * overworld's rifts suck in (see RiftShape#streaming): close by, ender particles fly out of it, it drones, and it
  * crackles and sparks now and then.
  */
 @EventBusSubscriber(modid = ShatteredIslands.MOD_ID, value = Dist.CLIENT)
@@ -32,9 +32,12 @@ public final class CentralRift {
     private static final double FADE_DISTANCE = 64;
     /** Particles and hum within this distance. */
     private static final double AMBIENT_DISTANCE = 64;
+    /** Ender particles a tick, and how far out from the glass they fly, in blocks (farther ones are bigger). */
+    private static final int PARTICLES = 12;
+    private static final float PARTICLE_MIN = 3, PARTICLE_MAX = 12;
 
     /** Size 1, 14 cracks; the seed picks the pattern of shards and cracks. */
-    private static final RiftShape SHAPE = new RiftShape(0x51F7, 1, 14, 0).streaming(false, 0x51F7);
+    private static final RiftShape SHAPE = new RiftShape(0x51F7, 1, 14, 0).streaming(false);
 
     /** Game time when the next drone clip starts. */
     private static long nextHum;
@@ -60,7 +63,6 @@ public final class CentralRift {
                 + event.getPartialTick().getGameTimeDeltaPartialTick(false)) / 20f;
         Vector3f centre = new Vector3f((float) (X - camera.x), (float) (Y - camera.y), (float) (Z - camera.z));
         SHAPE.render(centre, new Vector3f(centre).negate(), time, RiftShape.State.OPEN.withFade(fade));
-        SHAPE.renderStream(centre, new Vector3f(centre).negate(), time, fade);
     }
 
     /** Particles drawn into the rift, and its sounds, when the player is close. */
@@ -75,14 +77,15 @@ public final class CentralRift {
             return;
         }
         RandomSource random = level.getRandom();
-        for (int n = 0; n < 3; n++) {
+        for (int n = 0; n < PARTICLES; n++) {
             // From a point on a pane, out. These particles fly from where they appear (their point plus the
             // offset) to their point: so the point is out there, and the offset leads back to the pane.
             Vector3f p = SHAPE.randomPanePoint(random);
+            float reach = PARTICLE_MIN + random.nextFloat() * (PARTICLE_MAX - PARTICLE_MIN);
             Vector3f out = new Vector3f(random.nextFloat() - 0.5f, (random.nextFloat() - 0.4f) * 0.6f, random.nextFloat() - 0.5f)
-                    .normalize().mul(6 + random.nextFloat() * 8);
-            level.addAlwaysVisibleParticle(n < 2 ? ParticleTypes.ENCHANT : ParticleTypes.PORTAL,
-                    X + p.x + out.x, Y + p.y + out.y, Z + p.z + out.z, -out.x, -out.y, -out.z);
+                    .normalize().mul(reach);
+            RiftParticles.spawn(X + p.x + out.x, Y + p.y + out.y, Z + p.z + out.z, -out.x, -out.y, -out.z,
+                    reach, PARTICLE_MIN, PARTICLE_MAX);
         }
         if (random.nextInt(5) == 0) {
             // Bits flaking off a crack.

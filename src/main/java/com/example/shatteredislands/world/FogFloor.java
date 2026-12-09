@@ -2,20 +2,28 @@ package com.example.shatteredislands.world;
 
 import com.example.shatteredislands.ModSounds;
 import com.example.shatteredislands.ShatteredIslands;
+import com.example.shatteredislands.rift.RiftTravel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+
+import java.util.List;
+import java.util.Set;
 
 /**
  * The bottom of the fog under the Shattered Islands catches players: whoever falls down to
  * {@link #BOTTOM} is put back on the central island near its hole, without fall damage, instead of
- * falling on into the void; their screen goes black a moment and a message says what happened
+ * falling on into the void, together with whatever they ride; their screen goes black a moment and a message says what happened
  * (client/FogReturnOverlay). The fog itself is drawn by client/VoidFog; Aeronautics ships float on
  * the end sea in the middle of it (data/shatteredislands/end_sea).
  */
@@ -60,22 +68,59 @@ public final class FogFloor {
             return;
         }
         ServerLevel level = player.serverLevel();
-        // Before the teleport, so the screen is already black when the player lands.
-        net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player, FogReturnPayload.INSTANCE);
-        player.stopRiding();
+        Entity vehicle = player.getRootVehicle();
+        List<ServerPlayer> riders = vehicle.getPassengersAndSelf()
+                .filter(e -> e instanceof ServerPlayer).map(e -> (ServerPlayer) e).toList();
+        // Before the teleport, so the screen is already black when they land.
+        riders.forEach(rider -> PacketDistributor.sendToPlayer(rider, FogReturnPayload.INSTANCE));
         player.setDeltaMovement(Vec3.ZERO);
         player.resetFallDistance();
-        if (!ArrivalSpot.placeOnCentralIsland(player, level)) {
+        if (vehicle != player) {
+            returnWithMount(player, vehicle, riders, level);
+        } else if (!ArrivalSpot.placeOnCentralIsland(player, level)) {
             // No islands generator, or no free spot: on top of whatever is at the centre.
-            BlockPos top = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, BlockPos.ZERO);
-            int y = Math.max(top.getY(), (int) FogFloor.TOP + 1);
-            player.teleportTo(level, 0.5, y, 0.5, player.getYRot(), player.getXRot());
+            player.teleportTo(level, 0.5, centreTop(level), 0.5, player.getYRot(), player.getXRot());
         }
         player.setDeltaMovement(Vec3.ZERO);
         player.hurtMarked = true;
         player.resetFallDistance();
         level.sendParticles(ParticleTypes.REVERSE_PORTAL, player.getX(), player.getY() + 1, player.getZ(), 40, 0.6, 0.8, 0.6, 0.05);
-        level.playSound(null, player.getX(), player.getY(), player.getZ(),
-                ModSounds.RIFT_STATIC.get(), SoundSource.PLAYERS, 0.8f, 0.6f);
+        // Only for the player who fell.
+        player.playNotifySound(ModSounds.RIFT_STATIC.get(), SoundSource.PLAYERS, RiftTravel.TRAVEL_VOLUME, 0.6f);
+    }
+
+    /**
+     * Brings back what the player rides (a horse, a boat...) with them and everyone on it, to the
+     * same kind of spot, still riding.
+     */
+    private static void returnWithMount(ServerPlayer player, Entity vehicle, List<ServerPlayer> riders, ServerLevel level) {
+        BlockPos spot = ArrivalSpot.centralSpot(level, player.getRandom());
+        double x = 0.5, y, z = 0.5;
+        float yaw = player.getYRot();
+        if (spot != null) {
+            x = spot.getX() + 0.5;
+            y = spot.getY();
+            z = spot.getZ() + 0.5;
+            yaw = (float) (Mth.atan2(x, -z) * Mth.RAD_TO_DEG);  // facing the centre
+        } else {
+            y = centreTop(level);
+        }
+        // Moves the passengers along, still seated.
+        vehicle.teleportTo(level, x, y, z, Set.of(), yaw, 0);
+        vehicle.setDeltaMovement(Vec3.ZERO);
+        vehicle.resetFallDistance();
+        vehicle.hurtMarked = true;
+        for (ServerPlayer rider : riders) {
+            rider.resetFallDistance();
+            // The rider's own game steers the mount and would not take the move from the server
+            // otherwise: this is how the server corrects a mount's position.
+            rider.connection.send(new ClientboundMoveVehiclePacket(vehicle));
+        }
+    }
+
+    /** On top of whatever is at the centre, and never in the fog. */
+    private static int centreTop(ServerLevel level) {
+        BlockPos top = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, BlockPos.ZERO);
+        return Math.max(top.getY(), (int) TOP + 1);
     }
 }
