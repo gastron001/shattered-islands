@@ -85,7 +85,8 @@ import java.util.Map;
  *
  * <p>Until the Torn Note's spell has worked (see Library), the writing is runes, each standing where its
  * letter will be; as it works they turn, line by line from the top, glowing as they do. Until the last has turned, recipes show
- * only runes and nothing is learned.
+ * only runes and nothing is learned. The legend (Lore#LEGEND_VOLUME) is the exception: it is in the
+ * reader's own language from the start.
  */
 public class LoreBookScreen extends Screen {
     private static final Logger LOG = LogUtils.getLogger();
@@ -413,7 +414,8 @@ public class LoreBookScreen extends Screen {
         tooltip = null;
         hovered = ItemStack.EMPTY;
         learnHere = null;
-        understood = LibraryScreen.understood();
+        // The legend is written in the reader's own language: it never needs the Torn Note's spell.
+        understood = volume == com.example.shatteredislands.lore.Lore.LEGEND_VOLUME ? 1 : LibraryScreen.understood();
         if (spread != lastSpread || understood < 1) {  // runes do not count as reading
             lastSpread = spread;
             spreadSince = Util.getMillis();

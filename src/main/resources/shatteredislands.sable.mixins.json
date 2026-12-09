@@ -1,0 +1,13 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.example.shatteredislands.mixin.sable",
+  "plugin": "com.example.shatteredislands.mixin.sable.SableMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "SubLevelContainerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

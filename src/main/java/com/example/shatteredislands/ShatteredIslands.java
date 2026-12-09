@@ -102,6 +102,7 @@ public class ShatteredIslands {
         ArrivalSpot.register();
         RiftTravel.register();
         FogFloor.register();
+        com.example.shatteredislands.world.StaticSpot.register();
         StrayPearls.register();
         MobEdges.register();
         NeoForge.EVENT_BUS.addListener(this::onSleepFinished);
@@ -117,6 +118,12 @@ public class ShatteredIslands {
                 (payload, context) -> com.example.shatteredislands.client.rift.OverworldRifts.eventStarted(payload));
         event.registrar("1").playToClient(FogReturnPayload.TYPE, FogReturnPayload.STREAM_CODEC,
                 (payload, context) -> com.example.shatteredislands.client.world.FogReturnOverlay.caught());
+        event.registrar("1").playToClient(com.example.shatteredislands.world.StaticSpotPayload.TYPE,
+                com.example.shatteredislands.world.StaticSpotPayload.STREAM_CODEC,
+                (payload, context) -> com.example.shatteredislands.client.world.StaticSpotClient.set(payload));
+        event.registrar("1").playToClient(com.example.shatteredislands.world.StaticSpotPayload.Open.TYPE,
+                com.example.shatteredislands.world.StaticSpotPayload.Open.STREAM_CODEC,
+                (payload, context) -> com.example.shatteredislands.client.world.StaticSpotClient.setOpen(payload.open()));
         event.registrar("1").playToClient(Discovery.Payload.TYPE, Discovery.Payload.STREAM_CODEC,
                 (payload, context) -> com.example.shatteredislands.client.TabSections.setDiscovery(payload.flags()));
         event.registrar("1").playToClient(Library.Payload.TYPE, Library.Payload.STREAM_CODEC,

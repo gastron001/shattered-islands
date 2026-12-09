@@ -60,7 +60,7 @@ import java.util.UUID;
  * in a riddle. When the book first comes into a player's inventory the prophecy is made, once per world:
  * a night {@link #MIN_DAYS}-{@link #MAX_DAYS} days ahead, and a place over land at most
  * {@link #MAX_DISTANCE} blocks from the world's spawn. The riddle tells the night by full moons and the
- * place by paces from the spawn, facing sunrise, in Roman numerals. At nightfall of that day the rift
+ * place by paces from the spawn, facing sunrise, in plain numbers. At nightfall of that day the rift
  * event begins there (RiftEvents#startAt), as if from the command, unless the world has had a rift by then.
  *
  * <p>A world that has its rift has the legend on its library shelf without anyone finding it (see #shelved):
@@ -427,19 +427,19 @@ public final class Legend {
                 lastFull = day;
             }
         }
-        Component moons = Component.literal(roman(fullMoons)), nights = Component.literal(roman((int) (data.riftDay - lastFull)));
+        Component moons = Component.literal(String.valueOf(fullMoons)), nights = Component.literal(String.valueOf(data.riftDay - lastFull));
         Component moon = Component.translatable("shatteredislands.legend.moon." + Math.floorMod(data.riftDay, 8));
         if (data.smudged) {
             // Found too late: the night has run and blurred past reading (scribbles of about the right length).
-            moons = smudge(Component.literal("XIV"));
-            nights = smudge(Component.literal("VII"));
+            moons = smudge(Component.literal("14"));
+            nights = smudge(Component.literal("7"));
             moon = smudge(moon);
         }
         pages.add(Filterable.passThrough(Component.translatable("shatteredislands.legend.when", moons, nights, moon)));
         // Where: from the spawn, facing sunrise (east, +x); left hand is north (-z).
         pages.add(Filterable.passThrough(Component.translatable("shatteredislands.legend.where",
-                roman(Math.abs(data.dx)), Component.translatable(data.dx > 0 ? "shatteredislands.legend.ahead" : "shatteredislands.legend.behind"),
-                roman(Math.abs(data.dz)), Component.translatable(data.dz < 0 ? "shatteredislands.legend.left" : "shatteredislands.legend.right"))));
+                String.valueOf(Math.abs(data.dx)), Component.translatable(data.dx > 0 ? "shatteredislands.legend.ahead" : "shatteredislands.legend.behind"),
+                String.valueOf(Math.abs(data.dz)), Component.translatable(data.dz < 0 ? "shatteredislands.legend.left" : "shatteredislands.legend.right"))));
         pages.add(Filterable.passThrough(Component.translatable("shatteredislands.legend.end")));
         // Its pages go into the item (the screen takes the when and where from there; the rest from its layout).
         ItemStack book = new ItemStack(Lore.LEGEND.get());
@@ -466,23 +466,6 @@ public final class Legend {
         if (data.library.isEmpty() && RiftData.get(server.overworld()).hadRift()) {
             written(server, false);   // the first written goes onto the shelf
         }
-    }
-
-    /** Roman numerals, as old tales write numbers. */
-    static String roman(int n) {
-        int[] values = {1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1};
-        String[] marks = {"M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"};
-        if (n == 0) {
-            return "N";  // nulla
-        }
-        StringBuilder out = new StringBuilder();
-        for (int i = 0; i < values.length; i++) {
-            while (n >= values[i]) {
-                out.append(marks[i]);
-                n -= values[i];
-            }
-        }
-        return out.toString();
     }
 
     // ---- The foretold night ----

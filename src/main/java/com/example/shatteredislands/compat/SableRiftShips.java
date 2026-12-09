@@ -33,7 +33,6 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.joml.Vector3d;
@@ -58,14 +57,24 @@ import java.util.UUID;
  * Either way the ship comes out in the direction it was flying, centred at the height of the exit
  * rift, turned the same way and keeping its speed; the chunks there are loaded first. Players on
  * board come along, standing where they stood; seated ones stay seated. A player on or next to a
- * ship is never taken by a rift alone (see RiftTravel), only with the ship.
+ * ship is never taken by a rift alone (see RiftTravel), only with the ship. Ships tied to it
+ * (ropes, springs, swivel bearings, docking connectors) go through with it, keeping their places
+ * around it, and stay tied.
  *
- * <p>Sable has no way to move a ship to another dimension, so this saves the ship the way Sable
- * saves it to disk, loads that copy in the other dimension at the new place, moves the entities on
- * it (contraptions such as propellers, seats) and the players over, and only then removes the
- * original. If anything fails before the copy has loaded, the original stays where it was. Uses
- * Sable classes outside its public API (tested against Sable 2.0.5): with another version that
- * lacks them, ships simply do not go through, and the log says why once.
+ * <p>Sable has no way to move a ship to another dimension, so this saves every ship of the group
+ * the way Sable saves it to disk, loads those copies in the other dimension at the new place, moves
+ * the entities on them (contraptions such as propeller bearings, seats) and the players over, and
+ * only then removes the originals. Each copy keeps its ship's id and storage slot (plot), so
+ * whatever ties the ships to each other still finds them; SubLevelContainerMixin keeps the slots
+ * of the two dimensions apart so that the slot is free. If anything fails before the copies have
+ * loaded, the originals stay where they were. Uses Sable classes outside its public API (tested
+ * against Sable 2.0.6): with another version that lacks them, ships simply do not go through, and
+ * the log says why once.
+ *
+ * <p>This is also used with Create Cosmonautics installed: the Dimensional Sable built into it
+ * (1.0.x) rebuilds ships from block positions counted from the bottom of the world, so between the
+ * overworld (bottom at y=-64) and the Shattered Islands (bottom at y=0) every block entity on board
+ * would be lost, and with them the ties between ships.
  *
  * <p>Only loaded when Sable is installed.
  */
@@ -126,23 +135,6 @@ public final class SableRiftShips {
 
     private static final List<Settle> settles = new ArrayList<>();
     private static boolean broken;
-    /**
-     * True when Dimensional Sable 1.1 or newer is installed: it moves the ships then (see
-     * {@link DimensionalSableWarp}). Older versions (1.0.x, for example the one bundled in Create
-     * Cosmonautics) rebuild ships block by block and take Create contraptions apart, so with those
-     * this class moves ships itself, as without Dimensional Sable.
-     */
-    static final boolean WARPER = ModList.get().isLoaded("dimensional_sable") && hasWarper();
-
-    private static boolean hasWarper() {
-        try {
-            Class.forName("dev.egg.dimensionalsable.SubLevelWarper", false, SableRiftShips.class.getClassLoader());
-            return true;
-        } catch (ClassNotFoundException | LinkageError e) {
-            return false;
-        }
-    }
-
     /** One way through: the rift a ship enters, the rift it comes out by, and how far from it. */
     private record Trip(ServerLevel from, ServerLevel to, Vector3d entry, Vector3d exit, double distance,
                         int[] overworldRift, boolean toSky) {}
@@ -151,8 +143,6 @@ public final class SableRiftShips {
 
     public static void register() {
         NeoForge.EVENT_BUS.addListener(SableRiftShips::onServerTick);
-        LOGGER.info("Shattered Islands: ships go through rifts {}", WARPER
-                ? "with Dimensional Sable" : "with Shattered Islands' own transfer (Dimensional Sable 1.1+ not installed)");
     }
 
     private static void onServerTick(ServerTickEvent.Post event) {
@@ -226,44 +216,151 @@ public final class SableRiftShips {
     }
 
     private static void tryMove(MinecraftServer server, ServerSubLevel ship, Trip trip) {
+        // Another ship of its group may have taken it along earlier this tick.
+        if (ship.isRemoved() || ship.getLevel() != trip.from()) {
+            return;
+        }
         if (!move(ship, trip)) {
             waitUntil.put(ship.getUniqueId(), server.getTickCount() + RETRY);
         }
     }
 
-    /** @return false if the ship could not be moved (it then stays where it is) */
+    /**
+     * The ship and every ship tied to it, the ship first; null if one of them is not a live ship in
+     * {@code level}.
+     */
+    private static List<ServerSubLevel> group(ServerSubLevel ship, ServerLevel level) {
+        List<ServerSubLevel> group = new ArrayList<>();
+        group.add(ship);
+        for (SubLevel member : SubLevelHelper.getConnectedChain(ship)) {
+            if (member == ship) {
+                continue;
+            }
+            if (!(member instanceof ServerSubLevel s) || s.isRemoved() || s.getLevel() != level) {
+                return null;
+            }
+            group.add(s);
+        }
+        return group;
+    }
+
+    /** The smallest box around all the ships. */
+    private static BoundingBox3d bounds(List<ServerSubLevel> group) {
+        BoundingBox3dc first = group.get(0).boundingBox();
+        double minX = first.minX(), minY = first.minY(), minZ = first.minZ();
+        double maxX = first.maxX(), maxY = first.maxY(), maxZ = first.maxZ();
+        for (ServerSubLevel s : group) {
+            BoundingBox3dc b = s.boundingBox();
+            minX = Math.min(minX, b.minX());
+            minY = Math.min(minY, b.minY());
+            minZ = Math.min(minZ, b.minZ());
+            maxX = Math.max(maxX, b.maxX());
+            maxY = Math.max(maxY, b.maxY());
+            maxZ = Math.max(maxZ, b.maxZ());
+        }
+        return new BoundingBox3d(minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
+    private static AABB aabb(BoundingBox3dc b) {
+        return new AABB(b.minX(), b.minY(), b.minZ(), b.maxX(), b.maxY(), b.maxZ());
+    }
+
+    /** A ship's linear and angular velocity. */
+    private record Motion(Vector3d linear, Vector3d angular) {}
+
+    private static Motion motion(ServerSubLevel ship) {
+        Motion motion = new Motion(new Vector3d(), new Vector3d());
+        RigidBodyHandle handle = RigidBodyHandle.of(ship);
+        if (handle != null && handle.isValid()) {
+            handle.getLinearVelocity(motion.linear());
+            handle.getAngularVelocity(motion.angular());
+        }
+        return motion;
+    }
+
+    /** Sets a ship's velocity to {@code motion}, whatever it had. */
+    private static void setMotion(ServerSubLevel ship, Motion motion) {
+        RigidBodyHandle handle = RigidBodyHandle.of(ship);
+        if (handle != null && handle.isValid()) {
+            handle.addLinearAndAngularVelocity(new Vector3d(motion.linear()).sub(handle.getLinearVelocity(new Vector3d())),
+                    new Vector3d(motion.angular()).sub(handle.getAngularVelocity(new Vector3d())));
+        }
+    }
+
+    /** Players standing on or next to any of the ships (not seated: seats take them along). */
+    private static List<ServerPlayer> standing(ServerLevel level, List<ServerSubLevel> group) {
+        List<ServerPlayer> standing = new ArrayList<>();
+        for (ServerSubLevel s : group) {
+            for (ServerPlayer player : level.getEntitiesOfClass(ServerPlayer.class, aabb(s.boundingBox()).inflate(3),
+                    p -> !p.isPassenger() && !p.isSpectator())) {
+                if (!standing.contains(player)) {
+                    standing.add(player);
+                }
+            }
+        }
+        return standing;
+    }
+
+    /** The ship of the group a player at {@code pos} is on: the one whose box is nearest. */
+    private static ServerSubLevel nearest(List<ServerSubLevel> ships, Vec3 pos) {
+        ServerSubLevel best = ships.get(0);
+        double bestDistance = Double.MAX_VALUE;
+        for (ServerSubLevel s : ships) {
+            double distance = aabb(s.boundingBox()).distanceToSqr(pos);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = s;
+            }
+        }
+        return best;
+    }
+
+    private static void markTraveller(ServerPlayer player, Trip trip) {
+        player.getPersistentData().putBoolean(RiftTravel.PLACED_TAG, true);
+        if (trip.toSky()) {
+            player.getPersistentData().putIntArray(RiftTravel.ORIGIN_TAG, trip.overworldRift());
+        }
+    }
+
+    /** Remembers which overworld rift a ship came through, for the way back; saved with the ship. */
+    private static void rememberOrigin(ServerSubLevel ship, Trip trip) {
+        if (trip.toSky()) {
+            CompoundTag data = ship.getUserDataTag() == null ? new CompoundTag() : ship.getUserDataTag();
+            data.putIntArray(ORIGIN_KEY, trip.overworldRift());
+            ship.setUserDataTag(data);
+        }
+    }
+
+    /** After a trip: no going straight back through, and the clients are sent the ship's real place. */
+    private static void arrived(ServerSubLevel copy, ServerLevel to) {
+        waitUntil.put(copy.getUniqueId(), to.getServer().getTickCount() + 200);
+        settleLater(copy.getUniqueId(), to);
+    }
+
+    /** @return false if the ships could not be moved (they then stay where they are) */
     private static boolean move(ServerSubLevel ship, Trip trip) {
         ServerLevel from = trip.from();
         ServerLevel to = trip.to();
-        // Without Dimensional Sable, ships tied to others (ropes, hinges between ships) would be
-        // torn apart: leave them. Dimensional Sable takes them all along.
-        if (!WARPER && SubLevelHelper.getConnectedChain(ship).size() > 1) {
-            tell(from, ship, "shatteredislands.rift.ship_tied");
-            return false;
-        }
         ServerSubLevelContainer fromContainer = SubLevelContainer.getContainer(from);
         ServerSubLevelContainer toContainer = SubLevelContainer.getContainer(to);
         if (fromContainer == null || toContainer == null) {
             return false;
         }
+        List<ServerSubLevel> group = group(ship, from);
+        if (group == null) {
+            tell(from, ship, "shatteredislands.rift.ship_tied", "it is tied to a ship that is not here");
+            return false;
+        }
 
         try {
-            Pose3d pose = new Pose3d(ship.logicalPose());
-            Vector3d velocity = new Vector3d();
-            RigidBodyHandle handle = RigidBodyHandle.of(ship);
-            if (handle != null && handle.isValid()) {
-                handle.getLinearVelocity(velocity);
-            }
-            BoundingBox3dc bounds = ship.boundingBox();
+            Vector3d velocity = motion(ship).linear();
+            BoundingBox3d bounds = bounds(group);
             Vector3d centre = bounds.center();
 
             // Coming down or up into an overworld rift: out on the north point of the central island.
             double sideways = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
             boolean vertical = trip.toSky() && sideways < Math.max(VERTICAL_SIDEWAYS_SPEED, Math.abs(velocity.y));
             Vector3d north = vertical ? northLanding(to, bounds) : null;
-            if (north != null) {
-                velocity.zero();
-            }
 
             // Where it comes out: along its sideways direction of travel (or straight away from the
             // rift if it is barely moving), the trip's distance from the exit rift.
@@ -280,23 +377,41 @@ public final class SableRiftShips {
             }
             dirX /= length;
             dirZ /= length;
-            // At the height of the exit rift, unless the ship would then stick out of the world.
+            // At the height of the exit rift, unless the ships would then stick out of the world.
             double half = (bounds.maxY() - bounds.minY()) / 2 + 1;
             double targetY = Math.max(to.getMinBuildHeight() + half, Math.min(to.getMaxBuildHeight() - half, trip.exit().y));
             Vector3d target = north != null ? north
                     : new Vector3d(trip.exit().x + dirX * trip.distance(), targetY, trip.exit().z + dirZ * trip.distance());
             Vector3d shift = new Vector3d(target).sub(centre);
 
-            if (WARPER) {
-                if (!warpWithDimensionalSable(ship, trip, pose, bounds, shift, north != null)) {
-                    return false;
-                }
-                effects(ship, trip, centre, target);
-                return true;
+            boolean moved = moveGroup(group, trip, fromContainer, toContainer, bounds, shift, north != null);
+            if (moved) {
+                effects(ship, group.size(), trip, centre, target);
             }
+            return moved;
+        } catch (LinkageError e) {
+            throw e;
+        } catch (RuntimeException e) {
+            LOGGER.error("Shattered Islands: moving ship {} through a rift failed", ship.getUniqueId(), e);
+            return false;
+        }
+    }
 
-            // Save the ship as Sable would, then move the saved pose and bounds.
-            SubLevelData data = SubLevelSerializer.toData(ship, List.of());
+    /**
+     * Shattered Islands' own transfer: saves every ship of the group as Sable would, loads the copies
+     * in the other dimension moved by {@code shift} (same ids, same storage slots), brings over what
+     * is on board, and removes the originals.
+     */
+    private static boolean moveGroup(List<ServerSubLevel> group, Trip trip, ServerSubLevelContainer fromContainer,
+                                     ServerSubLevelContainer toContainer, BoundingBox3dc bounds, Vector3d shift, boolean stop) {
+        ServerLevel from = trip.from();
+        ServerLevel to = trip.to();
+        ServerSubLevel ship = group.get(0);
+
+        // Save each ship, then move the saved pose and bounds.
+        List<CompoundTag> tags = new ArrayList<>();
+        for (ServerSubLevel s : group) {
+            SubLevelData data = SubLevelSerializer.toData(s, List.of());
             CompoundTag tag = data.fullTag().copy();
             Pose3d moved = SableNBTUtils.readPose3d(tag.getCompound("pose"));
             moved.position().add(shift);
@@ -306,7 +421,7 @@ public final class SableRiftShips {
                 tag.put("world_bounds", SableNBTUtils.writeBoundingBox(new BoundingBox3d(
                         b.minX + shift.x, b.minY + shift.y, b.minZ + shift.z, b.maxX + shift.x, b.maxY + shift.y, b.maxZ + shift.z)));
             }
-            if (north != null) {
+            if (stop) {
                 // Landing on the island: stopped.
                 tag.put("linear_velocity", SableNBTUtils.writeVector3d(new Vector3d()));
                 tag.put("angular_velocity", SableNBTUtils.writeVector3d(new Vector3d()));
@@ -317,158 +432,101 @@ public final class SableRiftShips {
                 userData.putIntArray(ORIGIN_KEY, trip.overworldRift());
             }
             tag.put("user_data", userData);
-            // The copy takes the same storage slot on the other side; it has to be free there.
             CompoundTag plot = tag.getCompound("plot");
             // Sable saves the ship's blocks by section index, counted from the bottom of the world;
             // the dimensions start at different heights, so renumber them for the other side.
             if (!shiftSections(plot, from.getMinSection() - to.getMinSection(), to.getSectionsCount())) {
-                tell(from, ship, "shatteredislands.rift.ship_blocked");
+                tell(from, ship, "shatteredislands.rift.ship_blocked", "the blocks of ship " + s.getUniqueId() + " would not fit in the other dimension's height");
                 return false;
             }
+            // Dimensional Sable, if installed anyway, would renumber them again when it sees this.
+            plot.remove("min_section_y");
+            // The copy takes the same storage slot on the other side; it has to be free there.
             int plotX = plot.getInt("plot_x"), plotZ = plot.getInt("plot_z");
             if (toContainer.getSubLevel(plotX, plotZ) != null || toContainer.getOccupancy().get(toContainer.getIndex(plotX, plotZ))) {
-                tell(from, ship, "shatteredislands.rift.ship_blocked");
+                tell(from, ship, "shatteredislands.rift.ship_slot_taken", "the storage slot " + plotX + ", " + plotZ
+                        + " of ship " + s.getUniqueId() + " is taken in the other dimension");
                 return false;
             }
+            tags.add(tag);
+        }
 
-            // Who is on board, before anything moves: players standing on it, and everything on
-            // the ship itself (contraptions, seats, and whoever sits in them).
-            AABB around = new AABB(bounds.minX(), bounds.minY(), bounds.minZ(), bounds.maxX(), bounds.maxY(), bounds.maxZ()).inflate(3);
-            List<ServerPlayer> standing = new ArrayList<>(
-                    from.getEntitiesOfClass(ServerPlayer.class, around, p -> !p.isPassenger() && !p.isSpectator()));
-            ChunkPos min = ship.getPlot().getChunkMin();
-            ChunkPos max = ship.getPlot().getChunkMax();
+        // Who is on board, before anything moves: players standing on the ships, and everything on
+        // the ships themselves (contraptions, seats, and whoever sits in them).
+        Map<UUID, Motion> motions = new HashMap<>();
+        Map<UUID, Pose3d> poses = new HashMap<>();
+        List<Entity> aboard = new ArrayList<>();
+        for (ServerSubLevel s : group) {
+            motions.put(s.getUniqueId(), motion(s));
+            poses.put(s.getUniqueId(), new Pose3d(s.logicalPose()));
+            ChunkPos min = s.getPlot().getChunkMin();
+            ChunkPos max = s.getPlot().getChunkMax();
             AABB plotArea = new AABB(min.getMinBlockX(), from.getMinBuildHeight(), min.getMinBlockZ(),
                     max.getMaxBlockX() + 1, from.getMaxBuildHeight(), max.getMaxBlockZ() + 1);
-            List<Entity> aboard = from.getEntities((Entity) null, plotArea, e -> e.getVehicle() == null && !(e instanceof Player));
+            aboard.addAll(from.getEntities((Entity) null, plotArea, e -> e.getVehicle() == null && !(e instanceof Player)));
+        }
+        List<ServerPlayer> standing = standing(from, group);
+        Map<ServerPlayer, ServerSubLevel> standingOn = new HashMap<>();
+        for (ServerPlayer player : standing) {
+            standingOn.put(player, nearest(group, player.position()));
+        }
 
-            // Load the copy. If this fails, nothing has changed yet.
-            loadArrival(to, bounds, shift);
-            ServerSubLevel copy = SubLevelSerializer.fullyLoad(to, SubLevelSerializer.fromData(tag));
-            if (copy == null) {
-                LOGGER.warn("Shattered Islands: could not load ship {} in {}; it stays where it was", ship.getUniqueId(), to.dimension().location());
-                tell(from, ship, "shatteredislands.rift.ship_blocked");
-                return false;
+        // Load the copies. If this fails, take away what was loaded: nothing else has changed yet.
+        loadArrival(to, bounds, shift);
+        Map<UUID, ServerSubLevel> copies = new HashMap<>();
+        try {
+            for (CompoundTag tag : tags) {
+                ServerSubLevel copy = SubLevelSerializer.fullyLoad(to, SubLevelSerializer.fromData(tag));
+                if (copy == null) {
+                    throw new IllegalStateException("Sable could not load ship " + tag.getUUID("uuid"));
+                }
+                copies.put(copy.getUniqueId(), copy);
             }
-            if (trip.toSky()) {
-                CompoundTag copyData = copy.getUserDataTag() == null ? new CompoundTag() : copy.getUserDataTag();
-                copyData.putIntArray(ORIGIN_KEY, trip.overworldRift());
-                copy.setUserDataTag(copyData);
+        } catch (RuntimeException e) {
+            for (ServerSubLevel s : group) {
+                SubLevel stray = toContainer.getSubLevel(s.getUniqueId());
+                if (stray != null) {
+                    toContainer.removeSubLevel(stray, SubLevelRemovalReason.REMOVED);
+                }
             }
-            RigidBodyHandle copyHandle = RigidBodyHandle.of(copy);
-            if (copyHandle != null && copyHandle.isValid() && velocity.lengthSquared() > 1e-6) {
-                Vector3d now = copyHandle.getLinearVelocity(new Vector3d());
-                copyHandle.addLinearAndAngularVelocity(new Vector3d(velocity).sub(now), new Vector3d());
-            }
+            LOGGER.warn("Shattered Islands: could not load ship {} in {}; it stays where it was",
+                    ship.getUniqueId(), to.dimension().location(), e);
+            tell(from, ship, "shatteredislands.rift.ship_blocked", "Sable could not load the copy");
+            return false;
+        }
+        for (ServerSubLevel copy : copies.values()) {
+            rememberOrigin(copy, trip);
+            setMotion(copy, stop ? new Motion(new Vector3d(), new Vector3d()) : motions.get(copy.getUniqueId()));
+        }
 
-            // Things on the ship keep their place on it: same storage slot, so same coordinates.
-            for (Entity entity : aboard) {
+        // Things on the ships keep their place on them: same storage slots, so same coordinates.
+        for (Entity entity : aboard) {
+            try {
                 entity.changeDimension(new DimensionTransition(to, entity.position(), entity.getDeltaMovement(),
                         entity.getYRot(), entity.getXRot(), DimensionTransition.DO_NOTHING));
+            } catch (RuntimeException e) {
+                LOGGER.error("Shattered Islands: could not bring {} along through the rift", entity, e);
             }
-            // Players standing on it keep their place relative to it, and are held there a moment.
-            Pose3dc newPose = copy.logicalPose();
-            for (ServerPlayer player : standing) {
-                Vector3d local = toLocal(pose, player.position());
-                Vector3d out = toWorld(newPose, local);
-                player.getPersistentData().putBoolean(RiftTravel.PLACED_TAG, true);
-                if (trip.toSky()) {
-                    player.getPersistentData().putIntArray(RiftTravel.ORIGIN_TAG, trip.overworldRift());
-                }
-                player.teleportTo(to, out.x, out.y, out.z, player.getYRot(), player.getXRot());
-                player.resetFallDistance();
-                hold(player, copy.getUniqueId(), to, local);
-            }
-
-            // Now remove the original (this also deletes anything left on it).
-            fromContainer.removeSubLevel(ship, SubLevelRemovalReason.REMOVED);
-            // The copy keeps the same id; give it a moment before it can go through again.
-            waitUntil.put(copy.getUniqueId(), from.getServer().getTickCount() + 200);
-            settleLater(copy.getUniqueId(), to);
-
-            effects(ship, trip, centre, target);
-            return true;
-        } catch (LinkageError e) {
-            throw e;
-        } catch (RuntimeException e) {
-            LOGGER.error("Shattered Islands: moving ship {} through a rift failed", ship.getUniqueId(), e);
-            return false;
         }
-    }
-
-    /**
-     * Moves the ship with Dimensional Sable. It takes along whatever touches the ship; players
-     * standing a little farther off (but still counted as on board here) are brought over after.
-     *
-     * @return false if nothing was moved
-     */
-    private static boolean warpWithDimensionalSable(ServerSubLevel ship, Trip trip, Pose3dc pose,
-                                                    BoundingBox3dc bounds, Vector3d shift, boolean stop) {
-        ServerLevel from = trip.from();
-        ServerLevel to = trip.to();
-        // Remember which overworld rift it came through, for the way back; saved with the ship.
-        if (trip.toSky()) {
-            CompoundTag userData = ship.getUserDataTag() == null ? new CompoundTag() : ship.getUserDataTag();
-            userData.putIntArray(ORIGIN_KEY, trip.overworldRift());
-            ship.setUserDataTag(userData);
-        }
-        AABB around = new AABB(bounds.minX(), bounds.minY(), bounds.minZ(), bounds.maxX(), bounds.maxY(), bounds.maxZ()).inflate(3);
-        List<ServerPlayer> standing = new ArrayList<>(
-                from.getEntitiesOfClass(ServerPlayer.class, around, p -> !p.isPassenger() && !p.isSpectator()));
-        Map<ServerPlayer, Vector3d> locals = new HashMap<>();
+        // Players standing on them keep their place relative to their ship, and are held there a moment.
         for (ServerPlayer player : standing) {
-            locals.put(player, toLocal(pose, player.position()));
-            player.getPersistentData().putBoolean(RiftTravel.PLACED_TAG, true);
-            if (trip.toSky()) {
-                player.getPersistentData().putIntArray(RiftTravel.ORIGIN_TAG, trip.overworldRift());
-            }
-        }
-        List<UUID> group = DimensionalSableWarp.group(ship);
-        Pose3d newPose = new Pose3d(pose);
-        newPose.position().add(shift);
-
-        int moved;
-        try {
-            loadArrival(to, bounds, shift);
-            moved = DimensionalSableWarp.warp(ship, to, new Vector3d(newPose.position()));
-        } catch (RuntimeException e) {
-            LOGGER.warn("Shattered Islands: Dimensional Sable could not move ship {} to {}", ship.getUniqueId(), to.dimension().location(), e);
-            moved = 0;
-        }
-        if (moved == 0) {
-            for (ServerPlayer player : standing) {
-                player.getPersistentData().remove(RiftTravel.PLACED_TAG);
-            }
-            tell(from, ship, "shatteredislands.rift.ship_blocked");
-            return false;
-        }
-
-        // Players it did not take keep their place relative to the ship; all of them are held
-        // there a moment.
-        for (ServerPlayer player : standing) {
-            Vector3d local = locals.get(player);
-            if (player.serverLevel() == from && !player.isRemoved()) {
-                Vector3d out = toWorld(newPose, local);
-                player.teleportTo(to, out.x, out.y, out.z, player.getYRot(), player.getXRot());
-            }
+            ServerSubLevel on = standingOn.get(player);
+            ServerSubLevel copy = copies.get(on.getUniqueId());
+            Vector3d local = toLocal(poses.get(on.getUniqueId()), player.position());
+            Vector3d out = toWorld(copy.logicalPose(), local);
+            markTraveller(player, trip);
+            player.teleportTo(to, out.x, out.y, out.z, player.getYRot(), player.getXRot());
             player.resetFallDistance();
-            hold(player, ship.getUniqueId(), to, local);
+            hold(player, copy.getUniqueId(), to, local);
         }
-        // The copies keep their ids; give them a moment before they can go through again.
-        int until = from.getServer().getTickCount() + 200;
-        ServerSubLevelContainer toContainer = SubLevelContainer.getContainer(to);
-        for (UUID id : group) {
-            waitUntil.put(id, until);
-            settleLater(id, to);
-            // Landing on the island: stopped.
-            SubLevel copy = toContainer == null ? null : toContainer.getSubLevel(id);
-            if (stop && copy instanceof ServerSubLevel arrived) {
-                RigidBodyHandle handle = RigidBodyHandle.of(arrived);
-                if (handle != null && handle.isValid()) {
-                    handle.addLinearAndAngularVelocity(handle.getLinearVelocity(new Vector3d()).negate(),
-                            handle.getAngularVelocity(new Vector3d()).negate());
-                }
-            }
+
+        // Now remove the originals (this also deletes anything left on them).
+        for (ServerSubLevel s : group) {
+            fromContainer.removeSubLevel(s, SubLevelRemovalReason.REMOVED);
+        }
+        // The copies keep the same ids; give them a moment before they can go through again.
+        for (ServerSubLevel copy : copies.values()) {
+            arrived(copy, to);
         }
         return true;
     }
@@ -635,15 +693,43 @@ public final class SableRiftShips {
         });
     }
 
-    private static void effects(ServerSubLevel ship, Trip trip, Vector3d centre, Vector3d target) {
+    private static void effects(ServerSubLevel ship, int count, Trip trip, Vector3d centre, Vector3d target) {
         ServerLevel from = trip.from();
         ServerLevel to = trip.to();
         from.sendParticles(ParticleTypes.REVERSE_PORTAL, centre.x, centre.y, centre.z, 200, 4, 4, 4, 0.5);
         from.playSound(null, centre.x, centre.y, centre.z, ModSounds.RIFT_SHATTER.get(), SoundSource.AMBIENT, 4f, 0.8f);
         to.sendParticles(ParticleTypes.REVERSE_PORTAL, target.x, target.y, target.z, 200, 4, 4, 4, 0.5);
         to.playSound(null, target.x, target.y, target.z, ModSounds.RIFT_STATIC.get(), SoundSource.AMBIENT, 4f, 0.7f);
-        LOGGER.info("Shattered Islands: ship {} went through a rift from {} to {} at {}", ship.getUniqueId(),
-                from.dimension().location(), to.dimension().location(), new Vec3(target.x, target.y, target.z));
+        LOGGER.info("Shattered Islands: ship {} ({} with the ships tied to it) went through a rift from {} to {} at {}",
+                ship.getUniqueId(), count, from.dimension().location(), to.dimension().location(), new Vec3(target.x, target.y, target.z));
+    }
+
+    /**
+     * True if a ship holds storage slot {@code index} on the other side of the rifts from
+     * {@code container}'s dimension (the overworld and the Shattered Islands, each to the other).
+     * Sable gives new ships the first slot free in their own dimension; skipping these too keeps a
+     * ship from ever finding its slot taken when it goes through (see SubLevelContainerMixin).
+     */
+    public static boolean slotTakenAcrossRift(SubLevelContainer container, int index) {
+        if (broken || !(container.getLevel() instanceof ServerLevel level)) {
+            return false;
+        }
+        try {
+            net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> other;
+            if (level.dimension() == net.minecraft.world.level.Level.OVERWORLD) {
+                other = ShatteredIslands.DIMENSION;
+            } else if (level.dimension() == ShatteredIslands.DIMENSION) {
+                other = net.minecraft.world.level.Level.OVERWORLD;
+            } else {
+                return false;
+            }
+            ServerLevel otherLevel = level.getServer().getLevel(other);
+            ServerSubLevelContainer otherContainer = otherLevel == null ? null : SubLevelContainer.getContainer(otherLevel);
+            return otherContainer != null && otherContainer.getLogSideLength() == container.getLogSideLength()
+                    && otherContainer.getOccupancy().get(index);
+        } catch (LinkageError e) {
+            return false;
+        }
     }
 
     /** True if the player is on or right next to a ship, which then takes them through rifts instead. */
@@ -665,7 +751,8 @@ public final class SableRiftShips {
     }
 
     /** A short message above the hotbar for the players near a ship. */
-    private static void tell(ServerLevel level, ServerSubLevel ship, String key) {
+    private static void tell(ServerLevel level, ServerSubLevel ship, String key, String reason) {
+        LOGGER.info("Shattered Islands: ship {} cannot go through the rift: {}", ship.getUniqueId(), reason);
         BoundingBox3dc b = ship.boundingBox();
         AABB around = new AABB(b.minX(), b.minY(), b.minZ(), b.maxX(), b.maxY(), b.maxZ()).inflate(16);
         for (ServerPlayer player : level.getEntitiesOfClass(ServerPlayer.class, around)) {

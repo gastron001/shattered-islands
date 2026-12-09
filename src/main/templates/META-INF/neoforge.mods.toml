@@ -13,6 +13,10 @@ description='''A dimension of far-apart floating islands above a void sea.'''
 [[mixins]]
 config="shatteredislands.mixins.json"
 
+# Only applied with Sable installed (see SableMixinPlugin).
+[[mixins]]
+config="shatteredislands.sable.mixins.json"
+
 [[dependencies.${mod_id}]]
     modId="neoforge"
     type="required"
@@ -35,17 +39,6 @@ config="shatteredislands.mixins.json"
     ordering="NONE"
     side="BOTH"
 
-# Dimensional Sable 1.1+ moves ships through rifts when installed. Any version is accepted here,
-# because Create Cosmonautics bundles 1.0.5 (with 1.0.x Shattered Islands moves ships itself).
-[[dependencies.${mod_id}]]
-    modId="dimensional_sable"
-    type="optional"
-    versionRange="[1.0,)"
-    ordering="NONE"
-    side="BOTH"
-
-# Create: Liquid Sunstone and Sunstone Powder, and solarium woken by sequenced assembly instead of
-# on the Sunstone Pedestal (see Refining). Its recipes are written for Create 6.
 [[dependencies.${mod_id}]]
     modId="create"
     type="optional"

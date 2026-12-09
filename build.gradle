@@ -146,12 +146,9 @@ var unpackSableCompanion = tasks.register("unpackSableCompanion", Copy) {
     into layout.buildDirectory.dir("sableCompile")
 }
 
-// Dimensional Sable 1.1+ (from libs/) for compat/DimensionalSableWarp, which moves ships between
-// dimensions with it when it is installed. Never packaged; an optional dependency. It is kept out of
-// testmods/ because Create Cosmonautics (now in testmods/disabled/) has Dimensional Sable 1.0.5 built
-// in, and the two cannot be loaded together. To test with 1.1, copy it into testmods/ (Cosmonautics
-// must stay out of testmods/ and run/mods).
-var dimensionalSableJar = fileTree("libs") { include "dimensional_sable-*.jar" }
+// Create Cosmonautics and Dimensional Sable 1.1 (both in testmods/disabled/) are not used by the
+// mod: rifts move ships with Shattered Islands' own transfer either way. To check that it works
+// beside one of them, copy it into testmods/ (only one: the two cannot be loaded together).
 
 // JEI and EMI (from libs/) for compat/JeiCompat and compat/EmiCompat, which hide the mod's items in
 // their item lists until the player has been to the Shattered Islands. Never packaged; optional.
@@ -163,7 +160,6 @@ var accessorySlotJars = fileTree("libs") { include "curios-*-api.jar", "accessor
 dependencies {
     compileOnly sourceSets.sableStubs.output
     compileOnly sableJar
-    compileOnly dimensionalSableJar
     compileOnly recipeViewerJars
     compileOnly accessorySlotJars
     compileOnly files(layout.buildDirectory.dir("sableCompile").map { it.asFileTree.matching { include "*.jar" } }) {
@@ -196,10 +192,9 @@ dependencies {
 // This block of code expands all declared replace properties in the specified resource targets.
 // A missing property will result in an error. Properties are expanded using ${} Groovy notation.
 // Other mods for test runs (runClient, runServer, ...): every jar in testmods/ is copied into
-// run/mods before the game starts (also with every build, see below). Currently Sable, Curios,
-// Accessories (and owo-lib, which it needs), JEI, EMI and EMI's Extra Mod Integrations. Create,
-// Create Aeronautics and Create Cosmonautics are set aside in testmods/disabled/, which is not
-// copied. The copy never deletes: to test without a jar, take it out of both testmods/ and run/mods.
+// run/mods before the game starts (also with every build, see below). Currently Sable, Create,
+// Create Aeronautics, Curios, Accessories (and owo-lib, which it needs), JEI, EMI and EMI's Extra
+// Mod Integrations. Create Cosmonautics is set aside in testmods/disabled/, which is not copied. The copy never deletes: to test without a jar, take it out of both testmods/ and run/mods.
 var copyTestMods = tasks.register("copyTestMods", Copy) {
     from fileTree("testmods") { include "*.jar" }
     into file("run/mods")

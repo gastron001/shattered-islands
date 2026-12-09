@@ -23,12 +23,13 @@ import org.joml.Matrix4f;
 /**
  * A layer of fog under the Shattered Islands that hides the void, from {@link FogFloor#TOP} down to
  * {@link FogFloor#BOTTOM} (where players are caught, see FogFloor). It is drawn as {@link #LAYERS}
- * sheets in the current fog colour, so it follows the time of day and turns violet near the central
- * rift with the fog. Each sheet is a grid whose opacity follows banks and wisps of noise stretched
+ * sheets in the current fog colour, so it is golden like the distance fog (see GoldenFog) and turns
+ * violet near the central rift with it. Each sheet is a grid whose opacity follows banks and wisps of noise stretched
  * out along the wind and drifting with it in gusts, upper sheets faster than lower ones; the sheets get denser going down, and the bottom one hides
  * everything. Around the central island there is none, so the rift sky below shows (see
  * {@link RiftSky}): it fades out where that sky fades in. Going down into it, the distance fog
- * closes in to {@link #DEEP_FOG_DISTANCE} blocks at the bottom.
+ * closes in to {@link #DEEP_FOG_DISTANCE} blocks at the bottom. Where the static spot is (see
+ * StaticSpotClient) there is none of it, and the distance fog does not close in.
  */
 @EventBusSubscriber(modid = ShatteredIslands.MOD_ID, value = Dist.CLIENT)
 public final class VoidFog {
@@ -49,6 +50,8 @@ public final class VoidFog {
     private static final float TINT_R = 0.72f, TINT_G = 0.78f, TINT_B = 0.9f, TINT = 0.3f;
     /** Grid cells per side of each sheet. */
     private static final int CELLS = 48;
+    /** Size (blocks) of the pieces cells on the static spot's edge are drawn in. */
+    private static final float SPOT_PIECE = 1.5f;
     /** Distance fog (blocks) when the camera is at the bottom of the layer. */
     private static final float DEEP_FOG_DISTANCE = 24;
 
@@ -73,11 +76,41 @@ public final class VoidFog {
         float[] fog = RenderSystem.getShaderFogColor();
         float reach = minecraft.gameRenderer.getDepthFar() * 0.9f;
         float seconds = (minecraft.level.getGameTime() + event.getPartialTick().getGameTimeDeltaPartialTick(false)) / 20f;
+        StaticSpotClient.update(seconds);
 
         // The grid stays put in the world (the waves move, not the cells), so it does not shimmer as the camera moves.
         float cell = 2 * reach / CELLS;
         double originX = Math.floor((camera.x - reach) / cell) * cell;
         double originZ = Math.floor((camera.z - reach) / cell) * cell;
+        boolean spotHere = StaticSpotClient.near(originX, originZ, originX + CELLS * cell, originZ + CELLS * cell, 0);
+        // Where the static spot is: worked out once for all the sheets, per cell (0: plain fog, 1: none,
+        // 2: on its edge) and, for cells on its edge, how much fog is left at each corner of their pieces.
+        int n = Mth.ceil(cell / SPOT_PIECE), fine = CELLS * n + 1;
+        byte[] spotCells = null;
+        float[] spotFog = null;
+        if (spotHere) {
+            spotCells = new byte[CELLS * CELLS];
+            spotFog = new float[fine * fine];
+            for (int gx = 0; gx < CELLS; gx++) {
+                for (int gz = 0; gz < CELLS; gz++) {
+                    double wx0 = originX + gx * cell, wz0 = originZ + gz * cell;
+                    if (!StaticSpotClient.near(wx0, wz0, wx0 + cell, wz0 + cell, 0)) {
+                        continue;
+                    }
+                    if (StaticSpotClient.covers(wx0, wz0, wx0 + cell, wz0 + cell)) {
+                        spotCells[gx * CELLS + gz] = 1;
+                        continue;
+                    }
+                    spotCells[gx * CELLS + gz] = 2;
+                    for (int px = 0; px <= n; px++) {
+                        for (int pz = 0; pz <= n; pz++) {
+                            spotFog[(gx * n + px) * fine + gz * n + pz] =
+                                    StaticSpotClient.fog(wx0 + cell * px / n, wz0 + cell * pz / n);
+                        }
+                    }
+                }
+            }
+        }
 
         // Farthest sheets first, so the nearer ones blend over them.
         Integer[] order = new Integer[LAYERS];
@@ -97,6 +130,10 @@ public final class VoidFog {
         RenderSystem.disableCull();
         RenderSystem.setShader(net.minecraft.client.renderer.GameRenderer::getPositionColorShader);
         RenderSystem.setShaderColor(1, 1, 1, 1);
+        if (spotHere) {
+            // The void under the static spot, before the sheets so that they lie over it.
+            StaticSpotClient.drawVoid(camera);
+        }
         BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
         float[] alphas = new float[(CELLS + 1) * (CELLS + 1)];
         float[] lifts = new float[(CELLS + 1) * (CELLS + 1)];
@@ -135,6 +172,41 @@ public final class VoidFog {
                         continue;
                     }
                     int i00 = gx * (CELLS + 1) + gz, i01 = i00 + 1, i10 = i00 + CELLS + 1, i11 = i10 + 1;
+                    byte spotCell = spotCells == null ? 0 : spotCells[gx * CELLS + gz];
+                    if (spotCell == 1) {
+                        continue;  // inside the static spot: no fog
+                    }
+                    if (spotCell == 2) {
+                        // On the static spot's edge, finer than the grid: drawn in small pieces, each
+                        // corner with the fog left there. Along each column, pieces all in full fog are
+                        // drawn as one, and pieces all in the hole not at all, so only the edge is fine.
+                        for (int px = 0; px < n; px++) {
+                            int pz = 0;
+                            while (pz < n) {
+                                int f = (gx * n + px) * fine + gz * n + pz;
+                                int kind = pieceKind(spotFog, f, fine);
+                                int end = pz + 1;
+                                if (kind != 2) {
+                                    while (end < n && pieceKind(spotFog, f + (end - pz), fine) == kind) {
+                                        end++;
+                                    }
+                                }
+                                if (kind != 0) {
+                                    int g = f + (end - pz);  // the run's far end
+                                    piece(buffer, matrix, x0, z0, cell, px, pz, n, y, a00, a01, a10, a11, i00, i01, i10, i11,
+                                            lifts, shades, fr, fg, fb, spotFog[f]);
+                                    piece(buffer, matrix, x0, z0, cell, px, end, n, y, a00, a01, a10, a11, i00, i01, i10, i11,
+                                            lifts, shades, fr, fg, fb, spotFog[g]);
+                                    piece(buffer, matrix, x0, z0, cell, px + 1, end, n, y, a00, a01, a10, a11, i00, i01, i10, i11,
+                                            lifts, shades, fr, fg, fb, spotFog[g + fine]);
+                                    piece(buffer, matrix, x0, z0, cell, px + 1, pz, n, y, a00, a01, a10, a11, i00, i01, i10, i11,
+                                            lifts, shades, fr, fg, fb, spotFog[f + fine]);
+                                }
+                                pz = end;
+                            }
+                        }
+                        continue;
+                    }
                     vertex(buffer, matrix, x0, y + lifts[i00], z0, fr, fg, fb, shades[i00], a00);
                     vertex(buffer, matrix, x0, y + lifts[i01], z1, fr, fg, fb, shades[i01], a01);
                     vertex(buffer, matrix, x1, y + lifts[i11], z1, fr, fg, fb, shades[i11], a11);
@@ -198,6 +270,30 @@ public final class VoidFog {
         buffer.addVertex(matrix, x, y, z).setColor(Math.min(1, r * shade), Math.min(1, g * shade), Math.min(1, b * shade * 1.04f), alpha);
     }
 
+    /**
+     * A corner of a small piece of a grid cell (px, pz of n across it), its opacity, lift and
+     * shade blended from the cell's corners, the opacity cut by the static spot there ({@code spotFog}).
+     */
+    private static void piece(com.mojang.blaze3d.vertex.VertexConsumer buffer, Matrix4f matrix, float x0, float z0, float cell,
+                              int px, int pz, int n, float y, float a00, float a01, float a10, float a11,
+                              int i00, int i01, int i10, int i11, float[] lifts, float[] shades,
+                              float fr, float fg, float fb, float spotFog) {
+        float u = (float) px / n, v = (float) pz / n;
+        float alpha = Mth.lerp(u, Mth.lerp(v, a00, a01), Mth.lerp(v, a10, a11)) * spotFog;
+        float lift = Mth.lerp(u, Mth.lerp(v, lifts[i00], lifts[i01]), Mth.lerp(v, lifts[i10], lifts[i11]));
+        float shade = Mth.lerp(u, Mth.lerp(v, shades[i00], shades[i01]), Mth.lerp(v, shades[i10], shades[i11]));
+        vertex(buffer, matrix, x0 + u * cell, y + lift, z0 + v * cell, fr, fg, fb, shade, alpha);
+    }
+
+    /** A piece on the static spot's edge: 0 if all in the hole, 1 if all in full fog, 2 if on the edge itself. */
+    private static int pieceKind(float[] spotFog, int f, int fine) {
+        float a = spotFog[f], b = spotFog[f + 1], c = spotFog[f + fine], d = spotFog[f + fine + 1];
+        if (a <= 0 && b <= 0 && c <= 0 && d <= 0) {
+            return 0;
+        }
+        return a >= 1 && b >= 1 && c >= 1 && d >= 1 ? 1 : 2;
+    }
+
     /** Height of sheet {@code i}: 0 is the top one, LAYERS - 1 the bottom one. */
     private static float height(int i) {
         return TOP - (TOP - BOTTOM) * i / (LAYERS - 1);
@@ -210,7 +306,9 @@ public final class VoidFog {
             return;
         }
         Vec3 camera = event.getCamera().getPosition();
-        float depth = Mth.clamp((TOP - (float) camera.y) / (TOP - BOTTOM), 0, 1) * (1 - RiftSky.nearCentralRift(camera));
+        // The spot as the last frame drawn it worked out (see onRender).
+        float depth = Mth.clamp((TOP - (float) camera.y) / (TOP - BOTTOM), 0, 1) * (1 - RiftSky.nearCentralRift(camera))
+                * StaticSpotClient.fog(camera.x, camera.z);
         if (depth <= 0) {
             return;
         }
