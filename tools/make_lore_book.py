@@ -1379,28 +1379,6 @@ def library_sheet():
     return img
 
 
-def note_button():
-    """The note's "Turn over" button, as the lore section's banner: night sky, stars, a gold rim; lit when pointed at."""
-    rng = random.Random(167)
-    img = Image.new("RGBA", (90, 32), (0, 0, 0, 0))
-    for state in (0, 1):
-        y0 = state * 16
-        for y in range(16):
-            for x in range(90):
-                k = 1 - abs(y - 7.5) / 20
-                base = (52, 30, 84) if state else (34, 20, 58)
-                img.putpixel((x, y0 + y), tuple(int(c * k) for c in base) + (255,))
-        for _ in range(26 if state else 16):
-            img.putpixel((rng.randint(2, 87), y0 + rng.randint(2, 13)), (255, 240, 190, rng.randint(120, 255)))
-        d = ImageDraw.Draw(img)
-        rim = (240, 196, 92, 255) if state else (176, 128, 40, 255)
-        d.rectangle((0, y0, 89, y0 + 15), outline=rim)
-        for x, y in ((1, 1), (88, 1), (1, 14), (88, 14)):
-            img.putpixel((x, y0 + y), rim)
-        d.line(((2, y0 + 1), (87, y0 + 1)), fill=(255, 255, 255, 40))
-    return img
-
-
 def big_sword(d, cx, top, tip, half, fill, rng):
     """The great sword, upright, point down: pommel at top, point at tip."""
     h = tip - top
@@ -1803,7 +1781,6 @@ def main():
     note_back().save(os.path.join(GUI, "lore_note_back.png"))
     save_covers()
     library_sheet().save(os.path.join(GUI, "library.png"))
-    note_button().save(os.path.join(GUI, "note_button.png"))
     drawn = {}
     for name, fn in DRAWINGS.items():
         img = fn()

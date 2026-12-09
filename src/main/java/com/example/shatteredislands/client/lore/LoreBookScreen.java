@@ -125,10 +125,13 @@ public class LoreBookScreen extends Screen {
     private String learnHere;
     private int learnPage;
     private final java.util.Set<String> asked = new java.util.HashSet<>();
-    /** Something just learned, shown over the book for {@link #BANNER_MILLIS}, and since when. */
+    /** Something just learned, shown over the book for {@link #BANNER_MILLIS} (more if long), and since when. */
     private Component banner;
     private long bannerSince;
-    private static final long BANNER_MILLIS = 3500;
+    private static final long BANNER_MILLIS = 6000;
+    /** A long message stays up longer: this much more per character past {@link #BANNER_SHORT} characters. */
+    private static final long BANNER_PER_CHAR = 40;
+    private static final int BANNER_SHORT = 40;
     /** Set while drawing: the tooltip to show for what the mouse is over. */
     private Component tooltip;
     private ItemStack hovered = ItemStack.EMPTY;
@@ -249,7 +252,7 @@ public class LoreBookScreen extends Screen {
         top = Math.max(2, (height - BOOK_H) / 2);
         back = addRenderableWidget(new PageButton(left + 24, top + BOOK_H - 22, false, button -> turn(-1), true));
         forward = addRenderableWidget(new PageButton(left + BOOK_W - 24 - 23, top + BOOK_H - 22, true, button -> turn(1), true));
-        over = addRenderableWidget(new TurnOver((width - 90) / 2, Math.min(top + BOOK_H + 2, height - 18)));
+        over = addRenderableWidget(new TurnOver());
         updateButtons();
     }
 
@@ -269,12 +272,27 @@ public class LoreBookScreen extends Screen {
         }
     }
 
-    /** "Turn over", in the lore section's look: a night sky with stars in a gold rim (textures/gui/note_button.png). */
-    private final class TurnOver extends net.minecraft.client.gui.components.AbstractButton {
-        private static final ResourceLocation TEXTURE = texture("note_button");
+    /** Where the note's paper lies in its background pictures (lore_note, lore_note_back): x from, x to, last row. */
+    private static final int NOTE_LEFT = 84, NOTE_RIGHT = 235, NOTE_BOTTOM = 196;
+    /** The paper's colours, front and back: the folded corner shows the other side. */
+    private static final int NOTE_FRONT = 0xFFC7BA9D, NOTE_BACK = 0xFFDDCFAE;
 
-        TurnOver(int x, int y) {
-            super(x, y, 90, 16, Component.translatable("shatteredislands.note.turn_over"));
+    /**
+     * "Turn over", as part of the note: a dog-eared corner of the sheet, at whichever bottom corner is not
+     * torn away (the left on the front, the right on the back), with the words written beside it in the
+     * note's own hand and ink. Lifts further when pointed at.
+     */
+    private final class TurnOver extends net.minecraft.client.gui.components.AbstractButton {
+        private static final int W = 78, H = 16;
+
+        TurnOver() {
+            super(0, 0, W, H, Component.translatable("shatteredislands.note.turn_over"));
+        }
+
+        /** By the corner of the side now shown. */
+        void place() {
+            boolean front = spread == 0;
+            setPosition(front ? left + NOTE_LEFT : left + NOTE_RIGHT + 1 - W, top + NOTE_BOTTOM + 1 - H);
         }
 
         @Override
@@ -289,9 +307,32 @@ public class LoreBookScreen extends Screen {
 
         @Override
         protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-            boolean lit = isHoveredOrFocused();
-            graphics.blit(TEXTURE, getX(), getY(), 0, lit ? 16 : 0, 90, 16, 90, 32);
-            graphics.drawCenteredString(font, getMessage(), getX() + 45, getY() + 4, lit ? 0xFFFFE8A0 : 0xFFE8C878);
+            place();
+            boolean lit = isHoveredOrFocused(), front = spread == 0;
+            int size = lit ? 13 : 9;
+            int cornerX = front ? left + NOTE_LEFT : left + NOTE_RIGHT, cornerY = top + NOTE_BOTTOM;
+            int flap = front ? NOTE_BACK : NOTE_FRONT;
+            // Row by row up from the corner: the corner folded up over the sheet (the flap, the other side of
+            // the paper, its fold a little darker), and a shadow where it was.
+            for (int v = 0; v < size; v++) {
+                int y = cornerY - v;
+                for (int u = 0; u < size; u++) {
+                    int x = front ? cornerX + u : cornerX - u;
+                    int colour = u < size - v ? 0x60301808 : u == size - v ? 0xFFA08A64 : flap;
+                    if (v == 0 && u >= size - v) {
+                        continue;
+                    }
+                    graphics.fill(x, y, x + 1, y + 1, colour);
+                }
+            }
+            Component label = getMessage().copy().withStyle(style -> bookHand == null ? style
+                    : style.withFont(bookHand.style().getFont()));
+            int textW = font.width(label);
+            int textX = front ? cornerX + size + 4 : cornerX - size - 3 - textW;
+            graphics.drawString(font, label, textX, cornerY - 10, lit ? heading : ink, false);
+            if (lit) {
+                graphics.fill(textX, cornerY - 1, textX + textW, cornerY, (ink & 0x00FFFFFF) | 0x80000000);
+            }
         }
 
         @Override
@@ -309,6 +350,7 @@ public class LoreBookScreen extends Screen {
         back.visible = !single && spread > 0;
         forward.visible = !single && spread < spreads() - 1;
         over.visible = single && spreads() > 1 && mayTurn();
+        over.place();
         forward.setX(left + (opening() < 0 ? 200 : BOOK_W - 24 - 23));  // on the closed book, not beside it
     }
 
@@ -366,8 +408,10 @@ public class LoreBookScreen extends Screen {
             }
         }
         // Read long enough, a page that teaches teaches it.
+        // The note counts as read as soon as its first page can be read, without waiting there.
+        long learnAfter = volume == com.example.shatteredislands.lore.Lore.NOTE_VOLUME ? 0 : LEARN_MILLIS;
         if (learnHere != null && understood >= 1 && !asked.contains(learnHere) && (ModTab.discovered() & lessonFlag(learnHere)) == 0
-                && Util.getMillis() - spreadSince > LEARN_MILLIS) {
+                && Util.getMillis() - spreadSince >= learnAfter) {
             asked.add(learnHere);
             PacketDistributor.sendToServer(new Discovery.ReadPayload(volume, learnPage + 1));
         }
@@ -429,11 +473,12 @@ public class LoreBookScreen extends Screen {
             return;
         }
         long age = Util.getMillis() - bannerSince;
-        if (age > BANNER_MILLIS) {
+        long shown = BANNER_MILLIS + BANNER_PER_CHAR * Math.max(0, banner.getString().length() - BANNER_SHORT);
+        if (age > shown) {
             banner = null;
             return;
         }
-        float alpha = Mth.clamp(Math.min(age / 250f, (BANNER_MILLIS - age) / 600f), 0, 1);
+        float alpha = Mth.clamp(Math.min(age / 250f, (shown - age) / 600f), 0, 1);
         int a = (int) (alpha * 255);
         if (a < 8) {
             return;

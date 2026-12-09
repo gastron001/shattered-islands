@@ -203,9 +203,39 @@ public class LibraryScreen extends Screen {
             place();
         }
 
-        /** The recipe book moves the inventory sideways when it opens: follow it. */
+        /** Where it may sit, relative to the inventory's corner, most wanted first. */
+        private static final int[][] SPOTS = {
+                {126, 61},                                      // by the recipe book's button
+                {178, 61}, {178, 81}, {178, 101}, {178, 121},   // outside the right edge, going down
+                {178, 41}, {178, 21}, {178, 1},                 // and up
+                {-22, 61}, {-22, 81}, {-22, 41},                // outside the left edge
+                {126, -20}, {104, -20}, {148, -20}};            // above the top
+
+        /**
+         * The recipe book moves the inventory sideways when it opens: follow it. Other mods put buttons in
+         * the inventory too: take the first spot none of them covers (checked every frame, as they move too).
+         */
         void place() {
-            setPosition(screen.getGuiLeft() + 126, screen.getGuiTop() + 61);
+            int left = screen.getGuiLeft(), top = screen.getGuiTop();
+            for (int[] spot : SPOTS) {
+                int x = left + spot[0], y = top + spot[1];
+                if (x >= 0 && y >= 0 && x + width <= screen.width && y + height <= screen.height && isFree(x, y)) {
+                    setPosition(x, y);
+                    return;
+                }
+            }
+            setPosition(left + SPOTS[0][0], top + SPOTS[0][1]);  // nowhere free: the usual spot
+        }
+
+        private boolean isFree(int x, int y) {
+            for (var child : screen.children()) {
+                if (child != this && child instanceof net.minecraft.client.gui.components.AbstractWidget other && other.visible
+                        && x < other.getX() + other.getWidth() && other.getX() < x + width
+                        && y < other.getY() + other.getHeight() && other.getY() < y + height) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         @Override
