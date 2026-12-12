@@ -49,7 +49,7 @@ import java.util.UUID;
  * Sable ships (sub-levels) go through rifts both ways.
  * <ul>
  *   <li>Into an opened overworld rift: out in the Shattered Islands {@link #TO_SKY_DISTANCE} blocks from
- *       the central island's rift.</li>
+ *       the central island's rift, or further if another island is in the way there.</li>
  *   <li>Into the central island's rift: out in the overworld {@link #TO_OVERWORLD_DISTANCE}
  *       blocks from the overworld rift the ship came through (kept in the ship's own saved data),
  *       or the most recently opened one.</li>
@@ -81,7 +81,12 @@ import java.util.UUID;
 public final class SableRiftShips {
     private static final Logger LOGGER = LogUtils.getLogger();
     /** Ships come out this far (sideways) from the rift on the other side. */
-    private static final double TO_SKY_DISTANCE = 250, TO_OVERWORLD_DISTANCE = 100;
+    private static final double TO_SKY_DISTANCE = 400, TO_OVERWORLD_DISTANCE = 100;
+    /**
+     * Looking for open sky to come out in: how much further out at most, in what steps, and how much
+     * room to leave to the land beside and above a ship, and below it (for trees and houses).
+     */
+    private static final int CLEAR_REACH = 400, CLEAR_STEP = 8, CLEAR_MARGIN = 12, CLEAR_BELOW = 24;
     /** How close to a rift's centre a ship has to get (any part of it), in blocks. */
     private static final double OVERWORLD_REACH = 10, CENTRAL_REACH = 6;
     /**
@@ -380,8 +385,9 @@ public final class SableRiftShips {
             // At the height of the exit rift, unless the ships would then stick out of the world.
             double half = (bounds.maxY() - bounds.minY()) / 2 + 1;
             double targetY = Math.max(to.getMinBuildHeight() + half, Math.min(to.getMaxBuildHeight() - half, trip.exit().y));
+            double distance = trip.toSky() && north == null ? clearDistance(to, bounds, trip, dirX, dirZ, targetY) : trip.distance();
             Vector3d target = north != null ? north
-                    : new Vector3d(trip.exit().x + dirX * trip.distance(), targetY, trip.exit().z + dirZ * trip.distance());
+                    : new Vector3d(trip.exit().x + dirX * distance, targetY, trip.exit().z + dirZ * distance);
             Vector3d shift = new Vector3d(target).sub(centre);
 
             boolean moved = moveGroup(group, trip, fromContainer, toContainer, bounds, shift, north != null);
@@ -435,7 +441,7 @@ public final class SableRiftShips {
             CompoundTag plot = tag.getCompound("plot");
             // Sable saves the ship's blocks by section index, counted from the bottom of the world;
             // the dimensions start at different heights, so renumber them for the other side.
-            if (!shiftSections(plot, from.getMinSection() - to.getMinSection(), to.getSectionsCount())) {
+            if (!SableSavedShips.shiftSections(plot, from.getMinSection() - to.getMinSection(), to.getSectionsCount())) {
                 tell(from, ship, "shatteredislands.rift.ship_blocked", "the blocks of ship " + s.getUniqueId() + " would not fit in the other dimension's height");
                 return false;
             }
@@ -532,40 +538,6 @@ public final class SableRiftShips {
     }
 
     /**
-     * Renumbers the sections of a saved plot by {@code offset}, so that every block keeps its height
-     * in a dimension whose bottom is at another height. Block entities, ticks and the pose are saved
-     * by absolute position and need no change. Without this the ship's blocks would land
-     * {@code offset * 16} blocks away from its pose, and it would fall through the ground.
-     *
-     * @return false if some blocks would end up outside the other dimension's height
-     */
-    private static boolean shiftSections(CompoundTag plot, int offset, int sectionsCount) {
-        if (offset == 0) {
-            return true;
-        }
-        CompoundTag chunks = plot.getCompound("chunks");
-        for (String chunkKey : chunks.getAllKeys()) {
-            CompoundTag chunk = chunks.getCompound(chunkKey);
-            CompoundTag sections = chunk.getCompound("sections");
-            CompoundTag shifted = new CompoundTag();
-            for (String key : sections.getAllKeys()) {
-                int index;
-                try {
-                    index = Integer.parseInt(key) + offset;
-                } catch (NumberFormatException e) {
-                    return false;
-                }
-                if (index < 0 || index >= sectionsCount) {
-                    return false;
-                }
-                shifted.put(Integer.toString(index), sections.get(key));
-            }
-            chunk.put("sections", shifted);
-        }
-        return true;
-    }
-
-    /**
      * Loads the chunks where the ship will be (its bounds moved by {@code shift}), generating them
      * if needed, and keeps them loaded for a while.
      */
@@ -582,6 +554,41 @@ public final class SableRiftShips {
                 to.getChunk(x, z);
             }
         }
+    }
+
+    /**
+     * How far from the central rift, in direction dirX, dirZ, the ships come out: the trip's distance,
+     * or the nearest further one where no island is in their way. The trip's if there is none.
+     */
+    private static double clearDistance(ServerLevel sky, BoundingBox3dc bounds, Trip trip, double dirX, double dirZ, double y) {
+        if (!(sky.getChunkSource().getGenerator() instanceof com.example.shatteredislands.world.IslandChunkGenerator generator)) {
+            return trip.distance();
+        }
+        double halfX = (bounds.maxX() - bounds.minX()) / 2, halfY = (bounds.maxY() - bounds.minY()) / 2, halfZ = (bounds.maxZ() - bounds.minZ()) / 2;
+        for (double distance = trip.distance(); distance <= trip.distance() + CLEAR_REACH; distance += CLEAR_STEP) {
+            double x = trip.exit().x + dirX * distance, z = trip.exit().z + dirZ * distance;
+            if (clear(generator, sky.getChunkSource().randomState(), x, z, halfX + CLEAR_MARGIN, halfZ + CLEAR_MARGIN,
+                    y - halfY - CLEAR_BELOW, y + halfY + CLEAR_MARGIN)) {
+                return distance;
+            }
+        }
+        return trip.distance();
+    }
+
+    /** True if the islands have no land from minY to maxY within halfX, halfZ of x, z. */
+    private static boolean clear(com.example.shatteredislands.world.IslandChunkGenerator generator,
+                                 net.minecraft.world.level.levelgen.RandomState random,
+                                 double x, double z, double halfX, double halfZ, double minY, double maxY) {
+        for (int bx = (int) Math.floor(x - halfX); bx <= x + halfX; bx += 4) {
+            for (int bz = (int) Math.floor(z - halfZ); bz <= z + halfZ; bz += 4) {
+                for (var land : generator.columns(bx, bz, random)) {
+                    if (land.top() >= minY && land.bottom() <= maxY) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
     }
 
     /**

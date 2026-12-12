@@ -88,6 +88,8 @@ public final class ClientSetup {
         // Inside a cloud, like powder snow's frost.
         event.registerAbove(VanillaGuiLayers.CAMERA_OVERLAYS, com.example.shatteredislands.client.world.CloudOverlay.LAYER_ID,
                 com.example.shatteredislands.client.world.CloudOverlay::render);
+        event.registerAboveAll(com.example.shatteredislands.client.depths.DescentCutscene.LAYER_ID,
+                com.example.shatteredislands.client.depths.DescentCutscene::render);
         // Blacks out the whole HUD, so above everything.
         event.registerAboveAll(com.example.shatteredislands.client.world.FogReturnOverlay.LAYER_ID,
                 com.example.shatteredislands.client.world.FogReturnOverlay::render);
@@ -97,6 +99,8 @@ public final class ClientSetup {
     @SubscribeEvent
     static void layers(EntityRenderersEvent.RegisterLayerDefinitions event) {
         com.example.shatteredislands.client.ShatteredAnimalRenderers.registerLayers(event);
+        event.registerLayerDefinition(com.example.shatteredislands.client.boss.RelicColossusModel.LAYER,
+                com.example.shatteredislands.client.boss.RelicColossusModel::createLayer);
     }
 
     /** Players wearing Solarium Wings show them on their back, and so do armor stands. */
@@ -125,6 +129,7 @@ public final class ClientSetup {
         event.registerEntityRenderer(ModEntities.SHATTERED_COW.get(), com.example.shatteredislands.client.ShatteredAnimalRenderers.Cow::new);
         event.registerEntityRenderer(ModEntities.SHATTERED_SHEEP.get(), com.example.shatteredislands.client.ShatteredAnimalRenderers.SheepRenderer::new);
         event.registerEntityRenderer(ModEntities.RIFT_SWORD.get(), com.example.shatteredislands.client.rift.RiftSwordRenderer::new);
+        event.registerEntityRenderer(ModEntities.RELIC_COLOSSUS.get(), com.example.shatteredislands.client.boss.RelicColossusRenderer::new);
         event.registerEntityRenderer(SwordRifts.RIFT_CUT.get(), com.example.shatteredislands.client.rift.RiftCutRenderer::new);
         event.registerBlockEntityRenderer(SwordRifts.PEDESTAL_ENTITY.get(), com.example.shatteredislands.client.rift.SwordPedestalRenderer::new);
         event.registerBlockEntityRenderer(Sunstone.SUNSTONE_FOCUS_ENTITY.get(), com.example.shatteredislands.client.sunstone.SunstoneFocusRenderer::new);
@@ -154,10 +159,33 @@ public final class ClientSetup {
                         return false;
                     }
 
+                    // The Depths: no weather, and a gloom of their own.
+                    @Override
+                    public boolean renderSnowAndRain(net.minecraft.client.multiplayer.ClientLevel level, int ticks, float partialTick,
+                                                     net.minecraft.client.renderer.LightTexture light, double x, double y, double z) {
+                        return com.example.shatteredislands.client.depths.DepthsView.active();
+                    }
+
+                    @Override
+                    public boolean tickRain(net.minecraft.client.multiplayer.ClientLevel level, int ticks, net.minecraft.client.Camera camera) {
+                        return com.example.shatteredislands.client.depths.DepthsView.active();
+                    }
+
+                    @Override
+                    public void adjustLightmapColors(net.minecraft.client.multiplayer.ClientLevel level, float partialTick, float skyDarken,
+                                                     float blockFlicker, float skyLight, int block, int sky, org.joml.Vector3f colour) {
+                        if (com.example.shatteredislands.client.depths.DepthsView.active()) {
+                            com.example.shatteredislands.client.depths.DepthsView.light(block, sky, colour);
+                        }
+                    }
+
                     @Override
                     public boolean renderSky(net.minecraft.client.multiplayer.ClientLevel level, int ticks, float partialTick,
                                              org.joml.Matrix4f modelViewMatrix, net.minecraft.client.Camera camera,
                                              org.joml.Matrix4f projectionMatrix, boolean isFoggy, Runnable setupFog) {
+                        if (com.example.shatteredislands.client.depths.DepthsView.active()) {
+                            return true;  // nothing but fog
+                        }
                         return com.example.shatteredislands.client.world.StarSky.renderSky(level, partialTick,
                                 modelViewMatrix, camera, projectionMatrix, isFoggy, setupFog);
                     }

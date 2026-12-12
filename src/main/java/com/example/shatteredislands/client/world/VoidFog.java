@@ -69,6 +69,9 @@ public final class VoidFog {
         }
         Minecraft minecraft = Minecraft.getInstance();
         Vec3 camera = event.getCamera().getPosition();
+        if (com.example.shatteredislands.client.depths.DepthsView.active()) {
+            return;  // below it all, with a fog of its own
+        }
         float strength = 1 - RiftSky.nearCentralRift(camera);
         if (strength <= 0.003f) {
             return;  // by the central island: no fog

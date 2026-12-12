@@ -75,7 +75,7 @@ public final class WindStreaks {
     static void onClientTick(ClientTickEvent.Post event) {
         Minecraft minecraft = Minecraft.getInstance();
         ClientLevel level = minecraft.level;
-        if (!inShatteredIslands(level)) {
+        if (!inShatteredIslands(level) || com.example.shatteredislands.client.depths.DepthsView.active()) {
             streaks.clear();
             return;
         }

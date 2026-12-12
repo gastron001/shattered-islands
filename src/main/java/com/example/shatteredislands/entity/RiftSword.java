@@ -113,8 +113,8 @@ public class RiftSword extends Entity {
         int x = Mth.floor(getX()), z = Mth.floor(getZ());
         // Every block the tip enters this tick, top down.
         for (int y = Mth.floor(getY() - 1e-4); y >= Mth.floor(newY); y--) {
-            if (y < level.getMinBuildHeight()) {
-                discard();  // fell out of the world
+            if (y < level.getMinBuildHeight() || y < 0 && level.dimension().equals(com.example.shatteredislands.ShatteredIslands.DIMENSION)) {
+                discard();  // fell out of the world, or through the fog under the islands
                 return;
             }
             BlockPos tip = new BlockPos(x, y, z);

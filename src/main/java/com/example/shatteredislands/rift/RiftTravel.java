@@ -224,6 +224,8 @@ public final class RiftTravel {
         double keepAway = reach + 3;
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
+        // Not in the Depths, under the fog of the islands (world/depths/Descent).
+        int lowest = level.dimension().equals(ShatteredIslands.DIMENSION) ? 0 : level.getMinBuildHeight();
         int baseX = Mth.floor(cx), baseZ = Mth.floor(cz);
         BlockPos.MutableBlockPos feet = new BlockPos.MutableBlockPos();
         for (int dx = -PLATFORM_RADIUS; dx <= PLATFORM_RADIUS; dx++) {
@@ -235,7 +237,7 @@ public final class RiftTravel {
                 // Loads (or generates) the chunk.
                 LevelChunk chunk = level.getChunk(x >> 4, z >> 4);
                 int top = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, x & 15, z & 15) + 1;
-                for (int y = top; y > level.getMinBuildHeight(); y--) {
+                for (int y = top; y > lowest; y--) {
                     feet.set(x, y, z);
                     double ddx = x + 0.5 - cx, ddy = y - cy, ddz = z + 0.5 - cz;
                     double distance = ddx * ddx + ddy * ddy + ddz * ddz;

@@ -5,7 +5,8 @@
   "plugin": "com.example.shatteredislands.mixin.sable.SableMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "SubLevelContainerMixin"
+    "SubLevelContainerMixin",
+    "SubLevelSerializerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

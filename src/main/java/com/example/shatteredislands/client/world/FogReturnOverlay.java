@@ -52,7 +52,8 @@ public final class FogReturnOverlay {
         }
         float black = 0;
         // Going down to the bottom of the fog.
-        if (minecraft.level.dimension().equals(ShatteredIslands.DIMENSION) && !minecraft.player.isSpectator()) {
+        if (minecraft.level.dimension().equals(ShatteredIslands.DIMENSION) && !minecraft.player.isSpectator()
+                && !com.example.shatteredislands.client.depths.DepthsView.descending()) {
             float above = (float) minecraft.gameRenderer.getMainCamera().getPosition().y - FogFloor.BOTTOM;
             black = Mth.clamp(1 - above / DARK_FROM, 0, 1);
         }

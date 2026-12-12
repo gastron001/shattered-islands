@@ -33,6 +33,7 @@ import com.example.shatteredislands.world.NoBrooms;
 import com.example.shatteredislands.world.NoElytra;
 import com.example.shatteredislands.world.ShatteredPondFeature;
 import com.example.shatteredislands.world.ShatteredTime;
+import com.example.shatteredislands.world.depths.DescentPayloads;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -90,6 +91,7 @@ public class ShatteredIslands {
         MagicLinks.register();
         Landmarks.register();
         Library.register();
+        com.example.shatteredislands.entity.RelicColossus.register();
         com.example.shatteredislands.lore.Legend.register();
         ModSounds.register(modBus);
         GENERATORS.register(modBus);
@@ -103,6 +105,7 @@ public class ShatteredIslands {
         RiftTravel.register();
         FogFloor.register();
         com.example.shatteredislands.world.StaticSpot.register();
+        com.example.shatteredislands.world.depths.Descent.register();
         StrayPearls.register();
         MobEdges.register();
         NeoForge.EVENT_BUS.addListener(this::onSleepFinished);
@@ -168,6 +171,18 @@ public class ShatteredIslands {
                 (payload, context) -> com.example.shatteredislands.client.lore.LoreBookScreen.learned(payload.message()));
         event.registrar("1").playToClient(Discovery.NoticePayload.TYPE, Discovery.NoticePayload.STREAM_CODEC,
                 (payload, context) -> com.example.shatteredislands.client.lore.UnknownItems.notice(payload.stack()));
+        event.registrar("1").playToClient(DescentPayloads.Ask.TYPE, DescentPayloads.Ask.STREAM_CODEC,
+                (payload, context) -> com.example.shatteredislands.client.depths.DescentScreen.ask(payload.leaving()));
+        event.registrar("1").playToClient(DescentPayloads.Jump.TYPE, DescentPayloads.Jump.STREAM_CODEC,
+                (payload, context) -> com.example.shatteredislands.client.depths.DescentCutscene.jump(payload));
+        event.registrar("1").playToClient(DescentPayloads.Arena.TYPE, DescentPayloads.Arena.STREAM_CODEC,
+                (payload, context) -> com.example.shatteredislands.client.depths.DepthsView.arena(payload));
+        event.registrar("1").playToServer(DescentPayloads.Tell.TYPE, DescentPayloads.Tell.STREAM_CODEC,
+                (payload, context) -> {
+                    if (context.player() instanceof net.minecraft.server.level.ServerPlayer player) {
+                        com.example.shatteredislands.world.depths.Descent.told(player, payload);
+                    }
+                });
         event.registrar("1").playToClient(WingChargePayload.TYPE, WingChargePayload.STREAM_CODEC,
                 (payload, context) -> com.example.shatteredislands.client.wings.WingsHud.update(payload));
     }

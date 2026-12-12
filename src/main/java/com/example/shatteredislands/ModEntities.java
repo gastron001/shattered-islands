@@ -1,5 +1,6 @@
 package com.example.shatteredislands;
 
+import com.example.shatteredislands.entity.RelicColossus;
 import com.example.shatteredislands.entity.ShatteredCow;
 import com.example.shatteredislands.entity.ShatteredPig;
 import com.example.shatteredislands.entity.ShatteredSheep;
@@ -51,6 +52,12 @@ public final class ModEntities {
                     .sized(com.example.shatteredislands.entity.RiftSword.WIDTH, com.example.shatteredislands.entity.RiftSword.HEIGHT)
                     .fireImmune().clientTrackingRange(32).updateInterval(1).build("rift_sword"));
 
+    /** A boss, only its looks so far. */
+    public static final DeferredHolder<EntityType<?>, EntityType<RelicColossus>> RELIC_COLOSSUS = ENTITIES.register("relic_colossus",
+            () -> EntityType.Builder.of(RelicColossus::new, MobCategory.MONSTER)
+                    .sized(RelicColossus.WIDTH, RelicColossus.HEIGHT).eyeHeight(RelicColossus.EYE_HEIGHT).fireImmune()
+                    .clientTrackingRange(32).build("relic_colossus"));
+
     // Spawn eggs, coloured like the vanilla ones.
     public static final DeferredItem<DeferredSpawnEggItem> SHATTERED_PIG_SPAWN_EGG = ITEMS.register("shattered_pig_spawn_egg",
             () -> new DeferredSpawnEggItem(SHATTERED_PIG, 0xF0A5A2, 0xDB635F, new Item.Properties()));
@@ -58,6 +65,8 @@ public final class ModEntities {
             () -> new DeferredSpawnEggItem(SHATTERED_COW, 0x443626, 0xA1A1A1, new Item.Properties()));
     public static final DeferredItem<DeferredSpawnEggItem> SHATTERED_SHEEP_SPAWN_EGG = ITEMS.register("shattered_sheep_spawn_egg",
             () -> new DeferredSpawnEggItem(SHATTERED_SHEEP, 0xE7E7E7, 0xFFB5B5, new Item.Properties()));
+    public static final DeferredItem<DeferredSpawnEggItem> RELIC_COLOSSUS_SPAWN_EGG = ITEMS.register("relic_colossus_spawn_egg",
+            () -> new DeferredSpawnEggItem(RELIC_COLOSSUS, 0x3F464F, 0xFF7A1E, new Item.Properties()));
 
     private ModEntities() {}
 
@@ -72,6 +81,7 @@ public final class ModEntities {
         event.put(SHATTERED_PIG.get(), Pig.createAttributes().build());
         event.put(SHATTERED_COW.get(), Cow.createAttributes().build());
         event.put(SHATTERED_SHEEP.get(), Sheep.createAttributes().build());
+        event.put(RELIC_COLOSSUS.get(), RelicColossus.attributes().build());
     }
 
     /** Same rules as the vanilla animals: on ground the animal-spawnable tag covers, in enough light. */

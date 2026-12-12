@@ -69,7 +69,7 @@ public final class ModTab {
                 new Section("sunstone", sunstone),
                 new Section("lore", lore()),
                 new Section("creatures", List.of(ModEntities.SHATTERED_PIG_SPAWN_EGG, ModEntities.SHATTERED_COW_SPAWN_EGG,
-                        ModEntities.SHATTERED_SHEEP_SPAWN_EGG)));
+                        ModEntities.SHATTERED_SHEEP_SPAWN_EGG, ModEntities.RELIC_COLOSSUS_SPAWN_EGG)));
     }
 
     private static List<ItemLike> lore() {

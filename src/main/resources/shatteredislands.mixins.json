@@ -17,11 +17,13 @@
     "defaultRequire": 1
   },
   "client": [
+    "client.CameraMixin",
     "client.CreativeModeInventoryScreenMixin",
     "client.HumanoidArmorLayerMixin",
     "client.CreativeModeTabsAccessor",
     "client.ItemPickerMenuMixin",
     "client.LevelRendererMixin",
+    "client.ParticleEngineMixin",
     "WaterFluidMixin"
   ]
 }

@@ -58,6 +58,9 @@ public final class StrayPearls {
                 || !(level.getChunkSource().getGenerator() instanceof IslandChunkGenerator generator)) {
             return;
         }
+        if (com.example.shatteredislands.world.depths.Descent.inDepths(level, pearl.getY())) {
+            return;  // thrown in the Depths, which have ground of their own
+        }
         if (pearl.getY() > FogFloor.BOTTOM && nearLand(generator, level.getChunkSource().randomState(),
                 Mth.floor(pearl.getX()), Mth.floor(pearl.getZ()))) {
             return;

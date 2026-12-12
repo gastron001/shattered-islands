@@ -64,7 +64,8 @@ public final class FogFloor {
 
     private static void onPlayerTick(PlayerTickEvent.Post event) {
         if (!(event.getEntity() instanceof ServerPlayer player) || player.isSpectator()
-                || player.getY() > BOTTOM || !player.level().dimension().equals(ShatteredIslands.DIMENSION)) {
+                || player.getY() > BOTTOM || !player.level().dimension().equals(ShatteredIslands.DIMENSION)
+                || com.example.shatteredislands.world.depths.Descent.has(player)) {
             return;
         }
         ServerLevel level = player.serverLevel();

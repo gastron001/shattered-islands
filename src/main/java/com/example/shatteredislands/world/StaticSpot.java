@@ -28,7 +28,8 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * once in a world at most, where the fog is not there. Its radius is {@link #MIN_RADIUS} to {@link #MAX_RADIUS} blocks, and its edge
  * ripples in and out by up to {@link #WOBBLE} blocks, more on some sides than on others (see
  * {@link Shape}). There the fog is not drawn: it is only a sight, it still catches whoever falls
- * (see client/world/StaticSpotClient and VoidFog).
+ * (see client/world/StaticSpotClient and VoidFog), but for those who jump from the broken bridge in its
+ * middle (see depths/Descent).
  *
  * <p>It is set off by a trigger, for now only the operator command
  * {@code /shatteredislands static_spot trigger [x z]} (with x z, aimed there instead). That picks a random direction and a random distance
@@ -297,6 +298,18 @@ public final class StaticSpot extends SavedData {
             spot.sentOpen = spot.open;
             PacketDistributor.sendToPlayersInDimension(sky, new StaticSpotPayload.Open(spot.open));
         }
+    }
+
+    /** The middle of the spot (at y 0) if it has appeared, else null. */
+    public static net.minecraft.core.BlockPos appearedAt(ServerLevel sky) {
+        StaticSpot spot = get(sky);
+        return spot.state == State.APPEARED ? new net.minecraft.core.BlockPos(spot.x, 0, spot.z) : null;
+    }
+
+    /** The middle of the spot (at y 0) if it has been placed, appeared yet or not, else null. */
+    public static net.minecraft.core.BlockPos placedAt(ServerLevel sky) {
+        StaticSpot spot = get(sky);
+        return spot.state == State.NONE ? null : new net.minecraft.core.BlockPos(spot.x, 0, spot.z);
     }
 
     private StaticSpotPayload payload() {
