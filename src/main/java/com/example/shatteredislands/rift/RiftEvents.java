@@ -33,9 +33,7 @@ import java.util.List;
 
 /**
  * Rift commands, for operators only (permission level 2); their replies go only to the operator
- * who ran them (and other operators, as with vanilla commands). One exception: the player
- * {@link #GUEST} may start one rift event ({@code /shatteredislands rift <x> <z>}) without being an
- * operator, once per world (kept with the player):
+ * who ran them (and other operators, as with vanilla commands):
  * <ul>
  *   <li>{@code /shatteredislands rift <x> <z>}: a rift opening in the overworld sky, with the
  *       sequence below.</li>
@@ -127,45 +125,15 @@ public final class RiftEvents {
         NeoForge.EVENT_BUS.addListener((ServerStoppingEvent event) -> ACTIVE.clear());
     }
 
-    /**
-     * The one player who may start a rift event without being an operator: once, and only while the world has
-     * never had a rift (RiftData.hadRift), so not after the event, whoever started it.
-     */
-    private static final String GUEST = "gastron001";
-    /** Kept with that player once they have used it. */
-    private static final String GUEST_USED_TAG = "shatteredislands_rift_start_used";
-
-    private static boolean operator(CommandSourceStack source) {
-        return source.hasPermission(2);
-    }
-
-    /** The guest, who has not started their one event yet, in a world that has had no rift yet. */
-    private static boolean guestMayStart(CommandSourceStack source) {
-        return source.getEntity() instanceof ServerPlayer player && GUEST.equals(player.getGameProfile().getName())
-                && !kept(player).getBoolean(GUEST_USED_TAG)
-                && !RiftData.get(source.getServer().overworld()).hadRift();
-    }
-
-    /** Player data that survives death (the rest is dropped on respawn). */
-    private static net.minecraft.nbt.CompoundTag kept(ServerPlayer player) {
-        net.minecraft.nbt.CompoundTag data = player.getPersistentData();
-        if (!data.contains(net.minecraft.world.entity.player.Player.PERSISTED_NBT_TAG)) {
-            data.put(net.minecraft.world.entity.player.Player.PERSISTED_NBT_TAG, new net.minecraft.nbt.CompoundTag());
-        }
-        return data.getCompound(net.minecraft.world.entity.player.Player.PERSISTED_NBT_TAG);
-    }
-
     private static void onRegisterCommands(RegisterCommandsEvent event) {
         CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
         dispatcher.register(Commands.literal(ShatteredIslands.MOD_ID)
-                .requires(source -> operator(source) || guestMayStart(source))
                 .then(Commands.literal("rift")
+                        .requires(source -> source.hasPermission(2))
                         .then(Commands.literal("open")
-                                .requires(RiftEvents::operator)
                                 .then(Commands.argument("position", ColumnPosArgument.columnPos())
                                         .executes(context -> create(context, true))))
                         .then(Commands.literal("remove")
-                                .requires(RiftEvents::operator)
                                 .executes(RiftEvents::remove))
                         .then(Commands.argument("position", ColumnPosArgument.columnPos())
                                 .executes(context -> create(context, false)))));
@@ -190,10 +158,6 @@ public final class RiftEvents {
         }
         int y = CEILING - server.overworld().getRandom().nextInt(HEIGHT_SPREAD + 1);
         data.add(pos.x(), y, pos.z());
-        // The world has had its rift now: a non-operator's way to start one goes from every list.
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            server.getCommands().sendCommands(player);
-        }
         if (instant) {
             // Open right away: clients draw it and its sky (fading in), ships and players can go through.
             PacketDistributor.sendToAllPlayers(skyPayload(server));
@@ -203,10 +167,6 @@ public final class RiftEvents {
         } else {
             start(server, pos.x(), y, pos.z());
             source.sendSuccess(() -> Component.translatable("shatteredislands.rift.started", pos.x(), y, pos.z()), true);
-            if (!operator(source) && source.getEntity() instanceof ServerPlayer guest) {
-                // Their one use is spent too (their list was sent again above).
-                kept(guest).putBoolean(GUEST_USED_TAG, true);
-            }
         }
         return 1;
     }
@@ -246,9 +206,6 @@ public final class RiftEvents {
         }
         int y = CEILING - server.overworld().getRandom().nextInt(HEIGHT_SPREAD + 1);
         data.add(x, y, z);
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            server.getCommands().sendCommands(player);
-        }
         start(server, x, y, z);
         return true;
     }

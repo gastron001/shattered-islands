@@ -3,8 +3,8 @@ package com.example.shatteredislands.client.world;
 import net.minecraft.client.Minecraft;
 
 /**
- * The Shattered Islands' wind, shared by the drifting fog (VoidFog), the streaks of air
- * (WindStreaks) and the wind sound (WindSound), so they all blow the same way and gust together.
+ * The Shattered Islands' wind, shared by the drifting fog (VoidFog), the puffs of cloud
+ * (WindParticles) and the wind sound (WindSound), so they all blow the same way and gust together.
  */
 public final class Wind {
     /** Main direction (radians from +x towards +z) and base speed of the fog drift (blocks per second). */

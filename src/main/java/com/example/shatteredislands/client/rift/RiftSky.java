@@ -192,7 +192,8 @@ public final class RiftSky {
 
     @SubscribeEvent
     static void onRenderStage(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_SKY) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_SKY
+                || com.example.shatteredislands.client.depths.DepthsView.active()) {
             return;
         }
         Vec3 camera = event.getCamera().getPosition();

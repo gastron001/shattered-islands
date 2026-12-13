@@ -196,7 +196,7 @@ public final class StarSky {
             return;
         }
         ClientLevel level = Minecraft.getInstance().level;
-        if (level == null || !level.dimension().equals(ShatteredIslands.DIMENSION)
+        if (level == null || !level.dimension().equals(ShatteredIslands.DIMENSION) || com.example.shatteredislands.client.depths.DepthsView.active()
                 || event.getCamera().getFluidInCamera() != FogType.NONE) {
             return;
         }

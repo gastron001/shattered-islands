@@ -53,6 +53,21 @@ public final class ClientSetup {
                 }));
     }
 
+    /** Waves from the colossus' place on the screens of Create: Radars; last, so that mods that draw those themselves come first. */
+    @SubscribeEvent
+    static void loaded(net.neoforged.fml.event.lifecycle.FMLLoadCompleteEvent event) {
+        if (net.neoforged.fml.ModList.get().isLoaded("create_radar")) {
+            event.enqueueWork(() -> {
+                try {
+                    com.example.shatteredislands.compat.RadarWaves.register();
+                } catch (LinkageError error) {
+                    // Before 5 it had no API to draw with.
+                    com.mojang.logging.LogUtils.getLogger().warn("Shattered Islands cannot draw on this version of Create: Radars", error);
+                }
+            });
+        }
+    }
+
     /** Liquid Sunstone's look (it only exists with Create, see LiquidSunstone). */
     @SubscribeEvent
     static void clientExtensions(net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent event) {
@@ -88,6 +103,8 @@ public final class ClientSetup {
         // Inside a cloud, like powder snow's frost.
         event.registerAbove(VanillaGuiLayers.CAMERA_OVERLAYS, com.example.shatteredislands.client.world.CloudOverlay.LAYER_ID,
                 com.example.shatteredislands.client.world.CloudOverlay::render);
+        event.registerAbove(VanillaGuiLayers.BOSS_OVERLAY, com.example.shatteredislands.client.depths.ColossusHud.LAYER_ID,
+                com.example.shatteredislands.client.depths.ColossusHud::render);
         event.registerAboveAll(com.example.shatteredislands.client.depths.DescentCutscene.LAYER_ID,
                 com.example.shatteredislands.client.depths.DescentCutscene::render);
         // Blacks out the whole HUD, so above everything.

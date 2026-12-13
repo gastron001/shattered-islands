@@ -157,7 +157,12 @@ var recipeViewerJars = fileTree("libs") { include "jei-*.jar", "emi-*.jar" }
 // Optional: Solarium Wings can be worn in a Curios back slot or an Accessories cape slot.
 var accessorySlotJars = fileTree("libs") { include "curios-*-api.jar", "accessories-*.jar" }
 
+// Optional: the colossus' waves on the screens of Create: Radars (compat/RadarWaves), whose monitor is one
+// of Create's block entities, hence Create as well.
+var radarJars = fileTree("libs") { include "create_radar-5*.jar" } + fileTree("testmods") { include "create-1.21.1-*.jar" }
+
 dependencies {
+    compileOnly radarJars
     compileOnly sourceSets.sableStubs.output
     compileOnly sableJar
     compileOnly recipeViewerJars
@@ -193,8 +198,8 @@ dependencies {
 // A missing property will result in an error. Properties are expanded using ${} Groovy notation.
 // Other mods for test runs (runClient, runServer, ...): every jar in testmods/ is copied into
 // run/mods before the game starts (also with every build, see below). Currently Sable, Create,
-// Create Aeronautics, Curios, Accessories (and owo-lib, which it needs), JEI, EMI and EMI's Extra
-// Mod Integrations. Create Cosmonautics is set aside in testmods/disabled/, which is not copied. The copy never deletes: to test without a jar, take it out of both testmods/ and run/mods.
+// Create Aeronautics, Create: Radars (and Create Big Cannons and Ritchie's Projectile Library, which it
+// needs), Curios, Accessories (and owo-lib, which it needs), JEI, EMI and EMI's Extra Mod Integrations. Create Cosmonautics is set aside in testmods/disabled/, which is not copied. The copy never deletes: to test without a jar, take it out of both testmods/ and run/mods.
 var copyTestMods = tasks.register("copyTestMods", Copy) {
     from fileTree("testmods") { include "*.jar" }
     into file("run/mods")

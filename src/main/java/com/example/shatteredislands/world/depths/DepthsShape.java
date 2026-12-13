@@ -4,7 +4,7 @@ import java.util.Random;
 
 /**
  * The shapes of the Depths, free of Minecraft classes: the place under the opening in the fog
- * ({@link #arena}) and the small island with the broken bridge in the middle of the opening
+ * ({@link #arena}) and the small island whose broken bridge ends in the middle of the opening
  * ({@link #island}). Both are always the same, block for block.
  *
  * <p>The arena, around the point a player lands on (0, 0, 0 being where their feet go): a round paved
@@ -264,8 +264,7 @@ public final class DepthsShape {
                 }
                 double top = Math.min(58 + 18 * noise(22, x / 17.0, z / 17.0), 14 + deep * 6 + 16 * noise(23, x / 8.0, z / 8.0));
                 for (int y = 0; y < sy && y < top; y++) {
-                    double rough = 7 * (noise3(24, x / 9.0, y / 7.0, z / 9.0) - 0.5) + 2.4 * (noise3(25, x / 3.5, y / 3.0, z / 3.5) - 0.5);
-                    if (deep + rough - y * 0.06 > 0 && !cave(x, y, z) || fang(fangs, x, y, z)) {
+                    if (behindFace(deep, x, y, z) && !cave(x, y, z) || fang(fangs, x, y, z)) {
                         solid[(ix * sz + iz) * sy + y] = true;
                     }
                 }
@@ -281,6 +280,17 @@ public final class DepthsShape {
                 }
             }
         }
+    }
+
+    /** Whether a block {@code deep} behind where the cliff's face is drawn is behind it as it really is, rough and leaning back. */
+    private static boolean behindFace(double deep, int x, int y, int z) {
+        double rough = 7 * (noise3(24, x / 9.0, y / 7.0, z / 9.0) - 0.5) + 2.4 * (noise3(25, x / 3.5, y / 3.0, z / 3.5) - 0.5);
+        return deep + rough - y * 0.06 > 0;
+    }
+
+    /** Whether a block is of the air in the cave: with rock all round it, not before the cliff. */
+    public static boolean inCave(int x, int y, int z) {
+        return cave(x, y, z) && behindFace(cliffFront(x) - z, x, y, z);
     }
 
     /** Whether open air is within the skin's thickness of a solid block, straight to any side. */

@@ -8,10 +8,12 @@ import com.example.shatteredislands.world.FogFloor;
 import com.example.shatteredislands.world.IslandChunkGenerator;
 import com.example.shatteredislands.world.StaticSpot;
 import com.example.shatteredislands.world.depths.DescentPayloads.Tell;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -20,6 +22,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.util.Mth;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
@@ -60,20 +63,25 @@ import java.util.concurrent.CompletableFuture;
 /**
  * The way down through the static spot, the opening in the fog (see StaticSpot), to the Relic Colossus.
  *
- * <p>In the middle of the opening floats a small island, with a bridge that breaks off over the void
- * (DepthsShape#island), built once the spot has appeared. At the bridge's end the player is asked
+ * <p>In the opening floats a small island, with a bridge that breaks off over the void, right in the
+ * opening's middle (DepthsShape#island), built once the spot has appeared. At the bridge's end the player is asked
  * whether to jump. If they do, a cutscene plays on their own client (client/depths/DescentCutscene):
  * the jump, the fall into the dark, then the landing in the <em>Depths</em>, a ruined plaza before the
  * colossus' cave (DepthsShape#arena), far below the fog in the same dimension, which reaches down to
  * y -128 for it.
  *
  * <p>Everyone goes through it alone: each player gets an arena of their own with a colossus of their
- * own, while they are in it. The first lies right under the opening; more are built, as needed, under
+ * own, while they are in it. The first lies right under the bridge's end; more are built, as needed, under
  * the fog elsewhere, too far from each other to be seen or heard, and used again once free. They all
  * look the same. Arenas cannot be broken or built in (but in creative).
  *
- * <p>The fight itself does not exist yet: the colossus only stands there. Until it does, the way out is
- * back up from where one landed (or dying, or {@code /shatteredislands descent leave}).
+ * <p>As soon as they have landed, the fight begins (ColossusFight), so far only its first phase. Once
+ * they have survived it, the way out is back up from where they landed (before that, only dying, or
+ * {@code /shatteredislands descent leave}).
+ *
+ * <p>Nobody dies down there, where nobody could go back for a grave: whoever is dealt a deadly blow goes
+ * down, on one knee or on their back, a small rift opens under them and drops them on the island above, and
+ * there they die, of that same blow (client/depths/DeathScene shows it). Only then do other mods hear of it.
  */
 public final class Descent extends SavedData {
     /** The y of a player's feet on the arena's floor, and how high over it they come down from. */
@@ -82,6 +90,8 @@ public final class Descent extends SavedData {
     public static final int DEPTHS_TOP = -4;
     /** Nobody flies higher than this out of an arena, and what falls past it from above is lost. */
     private static final int CEILING = -30, LOST_FROM = -8, LOST_TO = -28;
+    /** How far from the island's middle one jumps: the bridge's last whole step. */
+    private static final int JUMP_FROM = DepthsShape.BRIDGE_END - 1;
     /** How near the bridge's end one is asked to jump; and how far off one must go to be asked again. */
     private static final double ASK_WITHIN = 2.6, ASK_AGAIN = 6;
     /** The same for going back up, near where one landed. */
@@ -95,7 +105,7 @@ public final class Descent extends SavedData {
     /** Blocks placed each tick. */
     private static final int PLACED_PER_TICK = 8000;
     /** A cutscene whose client says nothing for this long is given up on, or taken as over (ticks). */
-    private static final int FALL_TIMEOUT = 1800, LANDING_TIMEOUT = 900;
+    private static final int FALL_TIMEOUT = 1800, LANDING_TIMEOUT = 900, DYING_TIMEOUT = 400, RISEN_TIMEOUT = 300;
 
     private static final TicketType<ChunkPos> TICKET =
             TicketType.create(ShatteredIslands.MOD_ID + "_descent", java.util.Comparator.comparingLong(ChunkPos::toLong));
@@ -104,7 +114,18 @@ public final class Descent extends SavedData {
     private static final TicketType<ChunkPos> HOLD =
             TicketType.create(ShatteredIslands.MOD_ID + "_descent_hold", java.util.Comparator.comparingLong(ChunkPos::toLong));
 
-    private enum Stage { FALLING, LANDING, INSIDE }
+    /** DYING: dealt a deadly blow, still in the arena; RISEN: back on the island, about to die. */
+    private enum Stage {
+        FALLING, LANDING, INSIDE, DYING, RISEN;
+
+        boolean arriving() {
+            return this == FALLING || this == LANDING;
+        }
+
+        boolean dying() {
+            return this == DYING || this == RISEN;
+        }
+    }
 
     private static final class Session {
         final int slot;
@@ -112,6 +133,14 @@ public final class Descent extends SavedData {
         /** Ticks in this stage; whether the fall has gone dark; whether they went off from where they landed. */
         int ticks;
         boolean dark, away;
+        /** Whether they have survived the fight, and the fight while it goes on (not saved: it starts over). */
+        boolean survived;
+        ColossusFight fight;
+        /** Ticks to leave of the fight's phase, as the command said; below 0, it has not. */
+        int skipTo = -1;
+        /** When dying: of what (not saved; null for the colossus), and whether they went down on their back. */
+        DamageSource killer;
+        boolean onBack;
 
         Session(int slot) {
             this.slot = slot;
@@ -171,6 +200,10 @@ public final class Descent extends SavedData {
             if (slot >= 0 && slot < descent.slots.size()) {
                 Session session = new Session(slot);
                 session.stage = Stage.INSIDE;
+                session.survived = saved.getBoolean("survived");
+                if (saved.getBoolean("dying")) {
+                    session.stage = Stage.DYING;
+                }
                 descent.sessions.put(saved.getUUID("player"), session);
             }
         }
@@ -194,10 +227,12 @@ public final class Descent extends SavedData {
         tag.put("slots", savedSlots);
         ListTag savedSessions = new ListTag();
         sessions.forEach((player, session) -> {
-            if (session.stage == Stage.INSIDE) {  // a fall is not taken up again
+            if (!session.stage.arriving()) {  // a fall is not taken up again
                 CompoundTag saved = new CompoundTag();
                 saved.putUUID("player", player);
                 saved.putInt("slot", session.slot);
+                saved.putBoolean("survived", session.survived);
+                saved.putBoolean("dying", session.stage.dying());
                 savedSessions.add(saved);
             }
         });
@@ -213,6 +248,7 @@ public final class Descent extends SavedData {
         NeoForge.EVENT_BUS.addListener(Descent::onLoggedIn);
         NeoForge.EVENT_BUS.addListener(Descent::onLoggedOut);
         NeoForge.EVENT_BUS.addListener(Descent::onRegisterCommands);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, Descent::onDeadlyBlow);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, Descent::onDeath);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, Descent::onDrops);
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, Descent::onDamage);
@@ -304,7 +340,9 @@ public final class Descent extends SavedData {
         }
         if (island == null) {
             quarters = Math.floorMod(sky.getSeed() ^ spot.asLong(), 4);
-            island = freeHeight(sky, spot);
+            // The bridge's end is in the middle of the opening, right above where they will land.
+            Vec3 back = ahead().scale(-JUMP_FROM);
+            island = freeHeight(sky, spot.offset((int) back.x, 0, (int) back.z));
             setDirty();
         }
         int reach = DepthsShape.BRIDGE_END + 18;
@@ -312,7 +350,7 @@ public final class Descent extends SavedData {
                 new AABB(island).inflate(reach, 0, reach), true);
     }
 
-    /** The lowest height over the fog, in the spot's middle, where no other island is in the way. */
+    /** The lowest height over the fog, at {@code spot}, where no other island is in the way. */
     private static BlockPos freeHeight(ServerLevel sky, BlockPos spot) {
         int lowest = (int) FogFloor.TOP + 16;
         if (!(sky.getChunkSource().getGenerator() instanceof IslandChunkGenerator generator)) {
@@ -348,7 +386,11 @@ public final class Descent extends SavedData {
 
     /** Where one's feet are on the bridge's last whole step. */
     private Vec3 bridgeEnd() {
-        return Vec3.atBottomCenterOf(island).add(ahead().scale(DepthsShape.BRIDGE_END - 1));
+        return Vec3.atBottomCenterOf(island).add(ahead().scale(JUMP_FROM));
+    }
+
+    private DescentPayloads.Arena arena(Optional<BlockPos> middle, boolean landing) {
+        return new DescentPayloads.Arena(middle, landing, island == null ? 0 : island.getY() - FLOOR, quarters);
     }
 
     private float bridgeYaw() {
@@ -392,7 +434,7 @@ public final class Descent extends SavedData {
                 return i;
             }
         }
-        slots.add(new Slot(slots.isEmpty() ? new BlockPos(island.getX(), FLOOR, island.getZ()) : room(sky), false));
+        slots.add(new Slot(slots.isEmpty() ? BlockPos.containing(bridgeEnd()).atY(FLOOR) : room(sky), false));
         setDirty();
         return slots.size() - 1;
     }
@@ -558,7 +600,7 @@ public final class Descent extends SavedData {
                 }
             }
             case Tell.LEAVE -> {
-                if (session != null && session.stage == Stage.INSIDE
+                if (session != null && session.stage == Stage.INSIDE && session.survived
                         && player.position().distanceTo(Vec3.atBottomCenterOf(descent.slots.get(session.slot).middle)) < LEAVE_AGAIN) {
                     descent.leave(sky, player);
                 }
@@ -571,6 +613,13 @@ public final class Descent extends SavedData {
             case Tell.DONE -> {
                 if (session != null && session.stage == Stage.LANDING) {
                     descent.landed(sky, session);
+                } else if (session != null && session.stage == Stage.RISEN) {
+                    descent.perish(sky, player, session);
+                }
+            }
+            case Tell.GONE -> {
+                if (session != null && session.stage == Stage.DYING) {
+                    descent.rise(sky, player, session);
                 }
             }
             default -> { }
@@ -617,7 +666,7 @@ public final class Descent extends SavedData {
                     spawnColossus(sky, middle);
                     session.stage = Stage.LANDING;
                     session.ticks = 0;
-                    PacketDistributor.sendToPlayer(player, new DescentPayloads.Arena(Optional.of(middle), true));
+                    PacketDistributor.sendToPlayer(player, arena(Optional.of(middle), true));
                 } else if (session.ticks > FALL_TIMEOUT) {
                     leave(sky, player);
                 }
@@ -630,7 +679,14 @@ public final class Descent extends SavedData {
                 }
             }
             case INSIDE -> {
-                contain(sky, player, middle);
+                if (!session.survived) {
+                    contain(sky, player, middle, Math.hypot(player.getX() - middle.getX() - 0.5, player.getZ() - middle.getZ() - 0.5),
+                            ColossusStrike.BOUND);
+                    fight(sky, player, session, middle);
+                    return;
+                }
+                contain(sky, player, middle, DepthsShape.fromMiddle(player.getX() - middle.getX() - 0.5, player.getZ() - middle.getZ() - 0.5),
+                        DepthsShape.BOUND);
                 double from = player.position().distanceTo(Vec3.atBottomCenterOf(middle));
                 if (from > LEAVE_AGAIN) {
                     session.away = true;
@@ -639,6 +695,39 @@ public final class Descent extends SavedData {
                     PacketDistributor.sendToPlayer(player, new DescentPayloads.Ask(true));
                 }
             }
+            case DYING -> {
+                if (session.ticks > DYING_TIMEOUT) {
+                    rise(sky, player, session);
+                }
+            }
+            case RISEN -> {
+                if (session.ticks > RISEN_TIMEOUT) {
+                    perish(sky, player, session);
+                }
+            }
+        }
+    }
+
+    private void fight(ServerLevel sky, ServerPlayer player, Session session, BlockPos middle) {
+        RelicColossus colossus = null;
+        for (RelicColossus each : colossi(sky, middle)) {
+            colossus = each;
+            each.setInvulnerable(true);
+        }
+        if (session.fight == null) {
+            session.fight = new ColossusFight(sky, middle, player);
+        }
+        if (session.skipTo >= 0) {
+            session.fight.skipTo(player, session.skipTo);
+            session.skipTo = -1;
+        }
+        if (session.fight.tick(player, colossus)) {
+            session.fight = null;
+            session.survived = true;
+            session.away = false;
+            setDirty();
+            colossi(sky, middle).forEach(each -> each.setInvulnerable(false));
+            player.displayClientMessage(Component.translatable("shatteredislands.colossus.still"), false);
         }
     }
 
@@ -652,16 +741,20 @@ public final class Descent extends SavedData {
         hold(sky, session, false);
     }
 
-    /** Whoever gets out of the arena, by whatever means, is put back inside its bounds (the client holds them too: DepthsView). */
-    private static void contain(ServerLevel sky, ServerPlayer player, BlockPos middle) {
+    /**
+     * Whoever gets out of the arena, by whatever means, is put back inside its bounds (the client holds them too: DepthsView).
+     *
+     * @param out   how far out they are
+     * @param bound how far out they may be
+     */
+    private static void contain(ServerLevel sky, ServerPlayer player, BlockPos middle, double out, double bound) {
         double dx = player.getX() - middle.getX() - 0.5, dz = player.getZ() - middle.getZ() - 0.5;
-        double out = DepthsShape.fromMiddle(dx, dz);
         boolean low = player.getY() < FLOOR - 6;
-        if (out <= DepthsShape.BOUND + 4 && player.getY() <= CEILING + 4 && !low) {
+        if (out <= bound + 4 && player.getY() <= CEILING + 4 && !low) {
             return;
         }
-        double shrink = Math.min(1, (DepthsShape.BOUND - 4) / Math.max(1, Math.hypot(dx, dz)));
-        boolean far = out > DepthsShape.BOUND + 4 || low;
+        double shrink = Math.min(1, (bound - 4) / Math.max(1, Math.hypot(dx, dz)));
+        boolean far = out > bound + 4 || low;
         double x = middle.getX() + 0.5 + (low ? 0 : far ? dx * shrink : dx), z = middle.getZ() + 0.5 + (low ? 0 : far ? dz * shrink : dz);
         player.stopRiding();
         player.teleportTo(sky, x, low ? FLOOR : Math.min(CEILING, Math.max(player.getY(), FLOOR + 2)), z, player.getYRot(), player.getXRot());
@@ -688,6 +781,73 @@ public final class Descent extends SavedData {
         }
     }
 
+    // ---- Dying down there ----
+
+    /** The player goes down where they are, instead of dying. */
+    private void collapse(ServerPlayer player, Session session, DamageSource killer) {
+        endFight(session);
+        session.stage = Stage.DYING;
+        session.ticks = 0;
+        session.killer = killer;
+        session.onBack = player.getRandom().nextBoolean();
+        setDirty();
+        player.setHealth(1);
+        player.clearFire();
+        player.closeContainer();
+        player.stopRiding();
+        player.stopFallFlying();
+        if (player.getAbilities().flying) {
+            player.getAbilities().flying = false;
+            player.onUpdateAbilities();
+        }
+        PacketDistributor.sendToPlayer(player, new DescentPayloads.Dying(DescentPayloads.Dying.DOWN, session.onBack));
+    }
+
+    /** Through the rift, up to the island. */
+    private void rise(ServerLevel sky, ServerPlayer player, Session session) {
+        session.stage = Stage.RISEN;
+        session.ticks = 0;
+        clear(sky, slots.get(session.slot).middle);
+        toIsland(sky, player);
+        sky.sendParticles(ParticleTypes.REVERSE_PORTAL, player.getX(), player.getY() + 2.5, player.getZ(), 40, 0.5, 0.2, 0.5, 0.05);
+        PacketDistributor.sendToPlayer(player, new DescentPayloads.Dying(DescentPayloads.Dying.UP, session.onBack));
+        PacketDistributor.sendToPlayer(player, arena(Optional.empty(), false));
+    }
+
+    /** And there they die, of what had killed them down there. */
+    private void perish(ServerLevel sky, ServerPlayer player, Session session) {
+        sessions.remove(player.getUUID());
+        setDirty();
+        DamageSource killer = session.killer != null ? session.killer : ColossusFight.damage(sky, null);
+        // The game has forgotten the blow by now, and what it would say of it.
+        player.getCombatTracker().recordDamage(killer, player.getHealth());
+        player.setHealth(0);
+        player.die(killer);
+        if (player.isAlive()) {
+            // Another mod has saved them.
+            PacketDistributor.sendToPlayer(player, new DescentPayloads.Dying(DescentPayloads.Dying.OVER, false));
+        }
+    }
+
+    /** Before any other mod hears of a death: it is put off until they are up on the island. */
+    private static void onDeadlyBlow(LivingDeathEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) {
+            return;
+        }
+        ServerLevel sky = player.server.getLevel(ShatteredIslands.DIMENSION);
+        Session session = sky == null || player.level() != sky ? null : get(sky).sessions.get(player.getUUID());
+        if (session == null) {
+            return;
+        }
+        if (session.stage == Stage.INSIDE) {
+            event.setCanceled(true);
+            get(sky).collapse(player, session, event.getSource());
+        } else {
+            // Killed outright (/kill) in the middle of a cutscene: at once, but up there as well.
+            get(sky).leave(sky, player);
+        }
+    }
+
     /** Ends a descent and brings the player back up to the island. */
     private void leave(ServerLevel sky, ServerPlayer player) {
         Session session = sessions.get(player.getUUID());
@@ -701,13 +861,24 @@ public final class Descent extends SavedData {
     private void end(ServerLevel sky, ServerPlayer player, Session session) {
         sessions.remove(player.getUUID());
         setDirty();
+        endFight(session);
         if (session.stage != Stage.FALLING) {
             clear(sky, slots.get(session.slot).middle);
         }
-        if (session.stage != Stage.INSIDE) {
+        if (session.stage.arriving()) {
             hold(sky, session, false);
         }
-        PacketDistributor.sendToPlayer(player, new DescentPayloads.Arena(Optional.empty(), false));
+        if (session.stage.dying()) {
+            PacketDistributor.sendToPlayer(player, new DescentPayloads.Dying(DescentPayloads.Dying.OVER, false));
+        }
+        PacketDistributor.sendToPlayer(player, arena(Optional.empty(), false));
+    }
+
+    private static void endFight(Session session) {
+        if (session.fight != null) {
+            session.fight.stop();
+            session.fight = null;
+        }
     }
 
     private static void onDeath(LivingDeathEvent event) {
@@ -735,7 +906,7 @@ public final class Descent extends SavedData {
         }
     }
 
-    /** Nothing hurts a player while the cutscene has them. */
+    /** Nothing hurts a player while a cutscene has them. */
     private static void onDamage(LivingIncomingDamageEvent event) {
         if (event.getEntity() instanceof ServerPlayer player
                 && !event.getSource().is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) {
@@ -763,8 +934,13 @@ public final class Descent extends SavedData {
         }
         ServerLevel sky = player.server.getLevel(ShatteredIslands.DIMENSION);
         Session session = sky == null ? null : get(sky).sessions.get(player.getUUID());
-        PacketDistributor.sendToPlayer(player, new DescentPayloads.Arena(
-                session == null ? Optional.empty() : Optional.of(get(sky).slots.get(session.slot).middle), false));
+        if (session != null && session.stage.dying()) {
+            // They left the game while dying: straight up to the island, to die there.
+            session.stage = Stage.DYING;
+            session.ticks = DYING_TIMEOUT;
+        }
+        PacketDistributor.sendToPlayer(player, session == null || session.stage.dying() ? new DescentPayloads.Arena(Optional.empty(), false, 0, 0)
+                : get(sky).arena(Optional.of(get(sky).slots.get(session.slot).middle), false));
     }
 
     /** Leaving the game in the middle of the cutscene: back on the island, as if never jumped. */
@@ -779,7 +955,10 @@ public final class Descent extends SavedData {
         Descent descent = get(sky);
         descent.asked.remove(player.getUUID());
         Session session = descent.sessions.get(player.getUUID());
-        if (session != null && session.stage != Stage.INSIDE) {
+        if (session != null) {
+            endFight(session);  // it starts over when they are back
+        }
+        if (session != null && session.stage.arriving()) {
             descent.sessions.remove(player.getUUID());
             descent.setDirty();
             clear(sky, descent.slots.get(session.slot).middle);
@@ -794,12 +973,24 @@ public final class Descent extends SavedData {
 
     // ---- Commands ----
 
-    /** {@code /shatteredislands descent visit}: to the island, once there is one; {@code ... leave}: out of the Depths. */
+    /**
+     * {@code /shatteredislands descent visit}: to the island, once there is one; {@code ... leave}: out of the Depths;
+     * {@code ... fight}: the fight over again; {@code ... fight phase <n> [seconds left]}: from that phase on;
+     * {@code ... fight end}: to its end, survived.
+     */
     private static void onRegisterCommands(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal(ShatteredIslands.MOD_ID)
                 .then(Commands.literal("descent")
                         .requires(source -> source.hasPermission(2))
                         .then(Commands.literal("visit").executes(context -> visit(context.getSource())))
+                        .then(Commands.literal("fight").executes(context -> fightCommand(context.getSource(), 1, -1, false))
+                                .then(Commands.literal("phase")
+                                        .then(Commands.argument("phase", IntegerArgumentType.integer(1, ColossusFight.PHASES))
+                                                .executes(context -> fightCommand(context.getSource(), IntegerArgumentType.getInteger(context, "phase"), -1, true))
+                                                .then(Commands.argument("seconds_left", IntegerArgumentType.integer(1, ColossusFight.LENGTH / 20))
+                                                        .executes(context -> fightCommand(context.getSource(), IntegerArgumentType.getInteger(context, "phase"),
+                                                                IntegerArgumentType.getInteger(context, "seconds_left") * 20, true)))))
+                                .then(Commands.literal("end").executes(context -> endCommand(context.getSource()))))
                         .then(Commands.literal("leave").executes(context -> leaveCommand(context.getSource())))));
     }
 
@@ -821,6 +1012,42 @@ public final class Descent extends SavedData {
         ChunkPos chunk = new ChunkPos(spot);
         sky.getChunkSource().addRegionTicket(TicketType.PORTAL, chunk, 3, spot);
         source.sendSuccess(() -> Component.translatable("shatteredislands.descent.visiting"), false);
+        return 1;
+    }
+
+    /** The fight from the beginning of a phase, or from where only {@code left} ticks of it are left if that is not below 0. */
+    private static int fightCommand(CommandSourceStack source, int phase, int left, boolean skipping) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        ServerLevel sky = source.getServer().getLevel(ShatteredIslands.DIMENSION);
+        Session session = sky == null ? null : get(sky).sessions.get(player.getUUID());
+        if (session == null || session.stage != Stage.INSIDE) {
+            source.sendFailure(Component.translatable("shatteredislands.descent.not_in"));
+            return 0;
+        }
+        endFight(session);
+        session.survived = false;
+        session.skipTo = left;
+        get(sky).setDirty();
+        int seconds = (left < 0 ? ColossusFight.LENGTH : left) / 20;
+        source.sendSuccess(() -> skipping ? Component.translatable("shatteredislands.descent.fight.phase", phase,
+                String.format("%d:%02d", seconds / 60, seconds % 60)) : Component.translatable("shatteredislands.descent.fight"), false);
+        return 1;
+    }
+
+    private static int endCommand(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        ServerLevel sky = source.getServer().getLevel(ShatteredIslands.DIMENSION);
+        Session session = sky == null ? null : get(sky).sessions.get(player.getUUID());
+        if (session == null || session.stage != Stage.INSIDE) {
+            source.sendFailure(Component.translatable("shatteredislands.descent.not_in"));
+            return 0;
+        }
+        if (session.survived) {
+            source.sendFailure(Component.translatable("shatteredislands.descent.fight.over"));
+            return 0;
+        }
+        session.skipTo = 0;
+        source.sendSuccess(() -> Component.translatable("shatteredislands.descent.fight.end"), false);
         return 1;
     }
 

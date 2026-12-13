@@ -51,6 +51,11 @@ public final class StaticSpotClient {
         shape = payload.present() ? new StaticSpot.Shape(payload.radius(), payload.seed()) : null;
     }
 
+    /** The middle of the spot (at y 0) once it has appeared, else null. */
+    public static Vec3 middle() {
+        return spot == null ? null : new Vec3(spot.x() + 0.5, 0, spot.z() + 0.5);
+    }
+
     /** How far open the spot is, from the server (StaticSpot#FADE_FROM: the same for every player). */
     public static void setOpen(float value) {
         target = value;

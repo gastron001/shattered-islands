@@ -1,5 +1,6 @@
 package com.example.shatteredislands.mixin.client;
 
+import com.example.shatteredislands.client.depths.DeathScene;
 import com.example.shatteredislands.client.depths.DescentCutscene;
 import net.minecraft.client.Camera;
 import net.minecraft.world.entity.Entity;
@@ -11,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Puts the camera where the descent's cutscene wants it (client/depths/DescentCutscene), away from the player. */
+/** Puts the camera where the cutscenes of a descent want it (client/depths/DescentCutscene, DeathScene), away from the player. */
 @Mixin(Camera.class)
 abstract class CameraMixin {
     @Shadow
@@ -26,7 +27,7 @@ abstract class CameraMixin {
     @Inject(method = "setup", at = @At("TAIL"))
     private void shatteredislands$cutscene(BlockGetter level, Entity entity, boolean detached, boolean thirdPersonReverse,
                                            float partialTick, CallbackInfo info) {
-        DescentCutscene.View view = DescentCutscene.view(partialTick);
+        DescentCutscene.View view = DeathScene.active() ? DeathScene.view(partialTick) : DescentCutscene.view(partialTick);
         if (view != null) {
             setRotation(view.yaw(), view.pitch(), 0);
             setPosition(view.at());

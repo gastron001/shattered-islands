@@ -51,7 +51,8 @@ public final class CentralRift {
 
     @SubscribeEvent
     static void onRender(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES || !inShatteredIslands()) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES
+                || com.example.shatteredislands.client.depths.DepthsView.active() || !inShatteredIslands()) {
             return;
         }
         Vec3 camera = event.getCamera().getPosition();

@@ -77,7 +77,7 @@ public final class DescentCutscene {
     private static int time;
     private static boolean toldDark;
     private static ClientLevel level;
-    // The jump: where the player stood and looked, the bridge's last step, and which way it goes.
+    // The jump: where the player stood and looked, the bridge's last block, and which way it goes.
     private static Vec3 from = Vec3.ZERO, look = Vec3.ZERO, edge = Vec3.ZERO, ahead = Vec3.ZERO;
     private static float fromYaw, jumpYaw;
     /** The landing: where the player's feet come down. */
@@ -87,6 +87,11 @@ public final class DescentCutscene {
 
     public static boolean active() {
         return part != Part.NONE;
+    }
+
+    /** Whether this cutscene or the one of a death down there has the player: no HUD, no hands. */
+    static boolean handsOff() {
+        return active() || DeathScene.active();
     }
 
     // ---- From the server ----
@@ -103,8 +108,9 @@ public final class DescentCutscene {
         look = player.getLookAngle();
         fromYaw = player.getYRot();
         jumpYaw = fromYaw + Mth.wrapDegrees(payload.yaw() - fromYaw);
-        edge = Vec3.atBottomCenterOf(payload.edge());
         ahead = Vec3.directionFromRotation(0, payload.yaw());
+        // Onto the very last block, the one that sticks out.
+        edge = Vec3.atBottomCenterOf(payload.edge()).add(ahead);
         player.getAbilities().flying = false;
         toldDark = false;
         time = 0;
@@ -295,7 +301,7 @@ public final class DescentCutscene {
         return t < 0 || t > length ? 0 : 1 - t / length;
     }
 
-    private static View look(Vec3 at, Vec3 target, double t, double shake, boolean showPlayer) {
+    static View look(Vec3 at, Vec3 target, double t, double shake, boolean showPlayer) {
         Vec3 to = target.subtract(at);
         float yaw = (float) (Mth.atan2(-to.x, to.z) * Mth.RAD_TO_DEG);
         float pitch = (float) (-Mth.atan2(to.y, Math.sqrt(to.x * to.x + to.z * to.z)) * Mth.RAD_TO_DEG);
@@ -304,7 +310,7 @@ public final class DescentCutscene {
         return new View(at, yaw, Mth.clamp(pitch, -89.5f, 89.5f), showPlayer);
     }
 
-    private static double smooth(double t) {
+    static double smooth(double t) {
         t = Mth.clamp(t, 0, 1);
         return t * t * (3 - 2 * t);
     }
@@ -339,6 +345,7 @@ public final class DescentCutscene {
             case WAIT -> {
                 movePlayer(player);
                 if (time >= WAIT_MIN && built(minecraft.levelRenderer) || time >= WAIT_MAX) {
+                    CaveFront.build(minecraft);  // while the screen is black
                     part = Part.LAND;
                     time = 0;
                 }
@@ -398,6 +405,7 @@ public final class DescentCutscene {
 
     /** Black as the fall goes into the dark, and bars above and below like a film's. */
     public static void render(GuiGraphics graphics, DeltaTracker deltaTracker) {
+        DeathScene.render(graphics, deltaTracker);
         if (part == Part.NONE) {
             return;
         }
@@ -421,14 +429,14 @@ public final class DescentCutscene {
     /** No HUD but this and what is said in chat. */
     @SubscribeEvent(priority = EventPriority.HIGH)
     static void onLayer(RenderGuiLayerEvent.Pre event) {
-        if (active() && !event.getName().equals(LAYER_ID) && !event.getName().equals(net.neoforged.neoforge.client.gui.VanillaGuiLayers.CHAT)) {
+        if (handsOff() && !event.getName().equals(LAYER_ID) && !event.getName().equals(net.neoforged.neoforge.client.gui.VanillaGuiLayers.CHAT)) {
             event.setCanceled(true);
         }
     }
 
     @SubscribeEvent
     static void onHand(RenderHandEvent event) {
-        if (active()) {
+        if (handsOff()) {
             event.setCanceled(true);
         }
     }
@@ -437,7 +445,7 @@ public final class DescentCutscene {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     static void onMovementInput(MovementInputUpdateEvent event) {
-        if (!active()) {
+        if (!handsOff()) {
             return;
         }
         Input input = event.getInput();
@@ -450,7 +458,7 @@ public final class DescentCutscene {
 
     @SubscribeEvent
     static void onInteraction(InputEvent.InteractionKeyMappingTriggered event) {
-        if (active()) {
+        if (handsOff()) {
             event.setSwingHand(false);
             event.setCanceled(true);
         }
@@ -459,7 +467,7 @@ public final class DescentCutscene {
     /** Only the game menu, chat and what the game itself must show open meanwhile. */
     @SubscribeEvent
     static void onScreen(ScreenEvent.Opening event) {
-        if (active() && (event.getNewScreen() instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+        if (handsOff() && (event.getNewScreen() instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
                 || event.getNewScreen() instanceof net.minecraft.client.gui.screens.advancements.AdvancementsScreen)) {
             event.setCanceled(true);
         }

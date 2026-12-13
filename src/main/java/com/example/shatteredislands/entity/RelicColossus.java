@@ -24,8 +24,9 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
 /**
- * A boss to be: a ball of armour with one eye on long limbs of crushed stone and metal. It has no
- * behaviour yet and only stands there (see client/boss/RelicColossusModel for its looks).
+ * A boss: a ball of armour with one eye on long limbs of crushed stone and metal (see
+ * client/boss/RelicColossusModel for its looks). By itself it only stands there; in the Depths
+ * world/depths/ColossusFight does the fighting for it.
  */
 public class RelicColossus extends Mob {
     /** In blocks. The width is that of the ball; the limbs reach out past it. */

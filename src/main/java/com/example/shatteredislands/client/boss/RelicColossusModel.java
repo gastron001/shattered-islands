@@ -1,7 +1,9 @@
 package com.example.shatteredislands.client.boss;
 
 import com.example.shatteredislands.ShatteredIslands;
+import com.example.shatteredislands.client.depths.ColossusFightView;
 import com.example.shatteredislands.entity.RelicColossus;
+import com.example.shatteredislands.world.depths.ColossusStrike;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.model.HierarchicalModel;
@@ -12,7 +14,10 @@ import net.minecraft.client.model.geom.builders.CubeListBuilder;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.model.geom.builders.PartDefinition;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import org.joml.Matrix3f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -34,6 +39,10 @@ import java.util.Random;
  * <p>Bones, for posing it later: "body" (turns about the ball's middle), in it "eye" and, for each
  * limb, "{limb}_upper" holding "{limb}_middle" holding "{limb}_lower" holding "{limb}_claw" (and the middle one its "{limb}_hood"), with the
  * limbs named in {@link #LIMBS}. Each limb bone runs along its own +y.
+ *
+ * <p>In a fight the front limbs reach far out of the cave (client/depths/ColossusFightView says where
+ * their feet are): each of their bones then telescopes, drawn as several of itself sliding out of one
+ * another ({@link #drawLimb}).
  */
 public class RelicColossusModel extends HierarchicalModel<RelicColossus> {
     public static final ModelLayerLocation LAYER = new ModelLayerLocation(
@@ -117,15 +126,62 @@ public class RelicColossusModel extends HierarchicalModel<RelicColossus> {
     /** The rings of plates around the eye: angle from the eye's direction in degrees, and plates in it. */
     private static final int[][] RINGS = {{42, 14}, {62, 16}, {82, 17}, {102, 17}, {122, 16}, {142, 13}, {162, 8}};
 
+    /** A front limb's bones, from {@link #LIMBS}; how it points; and where its foot is now, if not where it was built (see {@link #setFoot}). */
+    private static final class Limb {
+        final ModelPart upper, middle, hood, lower, claw;
+        final ModelPart[] fingers = new ModelPart[FINGERS.length];
+        final Vector3f hip;
+        Vector3f foot, palm = DOWN;
+        float grip, laid;
+
+        Limb(ModelPart body, String name, float yaw) {
+            upper = body.getChild(name + "_upper");
+            middle = upper.getChild(name + "_middle");
+            hood = middle.getChild(name + "_hood");
+            lower = middle.getChild(name + "_lower");
+            claw = lower.getChild(name + "_claw");
+            for (int i = 0; i < fingers.length; i++) {
+                fingers[i] = claw.getChild("finger_" + i);
+            }
+            hip = Builder.at(new Vector3f(sin(rad(yaw)), 0, cos(rad(yaw))), HIP_OUT, HIP_HEIGHT);
+        }
+    }
+
+    private static final Vector3f DOWN = new Vector3f(0, 1, 0);
+
+    /** Tells how light it is at a point of the whole model. */
+    public interface Lighting {
+        int at(Vector3f point);
+    }
+
+    /** Where a limb's hip is, out from the ball's middle and up; and the lengths of a front limb's bones as built. */
+    private static final float HIP_OUT = 92, HIP_HEIGHT = CENTRE + 34, UPPER = 188.6f, MIDDLE = 130.6f, LOWER = 251.1f;
+    /** A claw's fingers: the ways they point, in degrees. */
+    private static final float[] FINGERS = {-84, -30, 30, 84, 180};
+
     private final ModelPart root, colossus, body, eye;
+    /** The front limbs, the left one first. */
+    private final Limb[] limbs;
+    private final ModelPart[] backLegs;
+    /** Whether the legs it does not reach out with are not to be seen. */
+    private boolean legsHidden;
+    private Lighting lighting;
+    /** How far open its eye is when all of it is drawn: as the glow is (see RelicColossusRenderer#renderEye), or one would stick out of the other. */
+    private float lids = 1;
+    /** How far to the side the ball hangs from where it was built, with the hips. */
+    private float lean;
     /** Below 0, the whole model is drawn; else only its eye, open this far. */
     private float eyeOnly = -1;
+    /** The light a layer of glow is drawn with (EyesLayer). */
+    private static final int GLOW_LIGHT = 15728640;
 
     public RelicColossusModel(ModelPart root) {
         this.root = root;
         this.colossus = root.getChild("colossus");
         this.body = colossus.getChild("body");
         this.eye = body.getChild("eye");
+        this.backLegs = new ModelPart[] {body.getChild(LIMBS[0] + "_upper"), body.getChild(LIMBS[1] + "_upper")};
+        this.limbs = new Limb[] {new Limb(body, LIMBS[2], ColossusStrike.LIMB_YAW[0]), new Limb(body, LIMBS[3], ColossusStrike.LIMB_YAW[1])};
     }
 
     @Override
@@ -144,8 +200,31 @@ public class RelicColossusModel extends HierarchicalModel<RelicColossus> {
 
     @Override
     public void renderToBuffer(PoseStack pose, VertexConsumer buffer, int light, int overlay, int colour) {
+        // Never red, however much it is hurt.
+        overlay = OverlayTexture.NO_OVERLAY;
         if (eyeOnly < 0) {
+            for (Limb limb : limbs) {
+                limb.upper.visible = limb.foot == null && !legsHidden;
+            }
+            for (ModelPart leg : backLegs) {
+                leg.visible = !legsHidden;
+            }
+            eye.yScale = lids;
             super.renderToBuffer(pose, buffer, light, overlay, colour);
+            eye.yScale = 1;
+            for (ModelPart leg : backLegs) {
+                leg.visible = true;
+            }
+            for (Limb limb : limbs) {
+                limb.upper.visible = true;
+                if (limb.foot != null) {
+                    pose.pushPose();
+                    root.translateAndRotate(pose);
+                    colossus.translateAndRotate(pose);
+                    drawLimb(limb, pose, buffer, light, overlay, colour);
+                    pose.popPose();
+                }
+            }
             return;
         }
         pose.pushPose();
@@ -158,10 +237,141 @@ public class RelicColossusModel extends HierarchicalModel<RelicColossus> {
         pose.popPose();
     }
 
-    /** It only stands there for now. */
+    /** It stands still, but for what the fight has its eye and front limbs do. */
     @Override
     public void setupAnim(RelicColossus colossus, float limbSwing, float limbSwingAmount, float ageInTicks,
                           float netHeadYaw, float headPitch) {
+        ColossusFightView.pose(this, colossus);
+    }
+
+    public void setLids(float open) {
+        lids = open;
+    }
+
+    /** Hangs the ball, and the hips with it, that far to the side (+x). */
+    public void setLean(float lean) {
+        this.lean = lean;
+        body.x = body.getInitialPose().x + lean;
+    }
+
+    /** Turns the eye to look at a point of the whole model; null for straight ahead. */
+    public void lookAt(Vector3f point) {
+        eye.xRot = eye.yRot = 0;
+        if (point != null) {
+            Vector3f to = new Vector3f(point).sub(lean, -CENTRE, -82);
+            eye.yRot = Math.clamp((float) Math.atan2(-to.x, -to.z), -0.5f, 0.5f);
+            eye.xRot = Math.clamp((float) Math.asin(to.y / to.length()) - TILT, -0.35f, 0.35f);
+        }
+    }
+
+    /**
+     * Puts a front limb's foot somewhere.
+     *
+     * @param limb 0 the left one, 1 the right one
+     * @param foot the ground it stands on, or would, as a point of the whole model; null for as it was built
+     * @param palm the way the sole, or the claw's palm, faces (0, 1, 0 being down): the foot is what is before it
+     * @param grip how far the claw is closed, 0 to 1; below 0, spread wide
+     * @param laid how far the whole leg lies along the ground, 0 to 1
+     */
+    public void setFoot(int limb, Vector3f foot, Vector3f palm, float grip, float laid) {
+        limbs[limb].foot = foot;
+        limbs[limb].palm = palm;
+        limbs[limb].grip = grip;
+        limbs[limb].laid = laid;
+    }
+
+    /** All legs as they were built. */
+    public void resetFeet() {
+        setFoot(0, null, DOWN, 0, 0);
+        setFoot(1, null, DOWN, 0, 0);
+    }
+
+    /** Hides the legs, but a front limb whose foot has been put somewhere. */
+    public void hideLegs(boolean hide) {
+        legsHidden = hide;
+    }
+
+    /** How light it is where the limbs reach; null for as light as it is at the colossus. */
+    public void setLighting(Lighting lighting) {
+        this.lighting = lighting;
+    }
+
+    /** A front limb reaching for where its foot is: as it was built when that is where it was built. */
+    private void drawLimb(Limb limb, PoseStack pose, VertexConsumer buffer, int light, int overlay, int colour) {
+        // The joint of the foot, from here on.
+        Vector3f hip = new Vector3f(limb.hip).add(lean, 0, 0), palm = limb.palm, foot = new Vector3f(palm).mul(-FOOT).add(limb.foot);
+        Vector3f side = new Vector3f(foot.x - hip.x, 0, foot.z - hip.z);
+        float out = Math.max(1, side.length()), raised = -FOOT - foot.y;
+        side.div(out);
+        // The further it reaches, the nearer the knee is to the hip, and the shin to the middle.
+        float far = Math.clamp((out - 200) / 420, 0, 1);
+        far = far * far * (3 - 2 * far);
+        Vector3f knee = new Vector3f(side).mul(out * Mth.lerp(far, 0.57f, 0.36f)).add(hip.x, -Mth.lerp(far, 410.3f, 425) - 0.35f * raised, hip.z);
+        Vector3f shin = new Vector3f(side).mul(out * Mth.lerp(far, 0.92f, 0.8f)).add(hip.x, -Mth.lerp(far, 300, 310) - 0.75f * raised, hip.z);
+        // Lying on the ground, the knee is on it as well.
+        knee.lerp(new Vector3f(side).mul(Math.min(440, out * 0.45f)).add(hip.x, -74, hip.z), limb.laid);
+        // A palm that faces sideways has the forearm behind it, not above it.
+        float level = 1 - Math.clamp(palm.y, 0, 1);
+        shin.lerp(new Vector3f(palm).mul(-190).add(foot).add(0, -70 * (1 - limb.laid), 0), level);
+        Quaternionf down = turn(new Vector3f(0, 1, 0), side);
+        Quaternionf hand = turn(palm, new Vector3f(side).mul(1 - level).add(0, -level, 0));
+
+        telescope(limb.upper, limb.middle, null, hip, knee, side, 1, UPPER, pose, buffer, light, overlay, colour);
+        telescope(limb.middle, limb.hood, limb.lower, knee, shin, side, -1, MIDDLE, pose, buffer, light, overlay, colour);
+        draw(limb.hood, knee, down, 0, 1, pose, buffer, light, overlay, colour);
+        // The forearm may go another way than the rest of the limb.
+        Vector3f ahead = new Vector3f(foot.x - shin.x, 0, foot.z - shin.z);
+        telescope(limb.lower, limb.claw, null, shin, foot, ahead.length() > 4 ? ahead.normalize() : side, -1, LOWER, pose, buffer, light, overlay, colour);
+        for (ModelPart finger : limb.fingers) {
+            finger.xRot = 0.75f * limb.grip;
+        }
+        draw(limb.claw, foot, hand, 0, 1, pose, buffer, light, overlay, colour);
+        for (ModelPart finger : limb.fingers) {
+            finger.xRot = 0;
+        }
+    }
+
+    /**
+     * A bone between two points: as many of it as it takes, one sliding out of the other.
+     *
+     * @param face which side of it is its front: 1 the lower, -1 the upper
+     */
+    private void telescope(ModelPart bone, ModelPart child, ModelPart otherChild, Vector3f from, Vector3f to, Vector3f side, int face, float length,
+                           PoseStack pose, VertexConsumer buffer, int light, int overlay, int colour) {
+        Vector3f along = new Vector3f(to).sub(from);
+        float whole = along.length(), over = along.dot(side) / whole, up = -along.y / whole;
+        Quaternionf turn = turn(along, new Vector3f(side).mul(up * face).add(0, over * face, 0));
+        int count = Math.max(1, (int) Math.ceil(whole / length - 0.02f));
+        child.visible = false;
+        if (otherChild != null) {
+            otherChild.visible = false;
+        }
+        for (int i = 0; i < count; i++) {
+            draw(bone, from, turn, count == 1 ? 0 : (whole - length) * i / (count - 1), Math.min(1, whole / length),
+                    pose, buffer, light, overlay, colour);
+        }
+        child.visible = true;
+        if (otherChild != null) {
+            otherChild.visible = true;
+        }
+    }
+
+    /** A bone at a point of the whole model, turned so, moved {@code on} along itself. */
+    private void draw(ModelPart bone, Vector3f at, Quaternionf turn, float on, float stretch, PoseStack pose, VertexConsumer buffer,
+                      int light, int overlay, int colour) {
+        Vector3f place = turn.transform(new Vector3f(0, on, 0)).add(at);
+        if (lighting != null && light != LightTexture.FULL_BRIGHT && light != GLOW_LIGHT) {
+            light = lighting.at(place);
+        }
+        pose.pushPose();
+        pose.translate(place.x / 16, place.y / 16, place.z / 16);
+        pose.mulPose(turn);
+        pose.scale(1, stretch, 1);
+        PartPose built = bone.storePose();
+        bone.loadPose(PartPose.ZERO);
+        bone.render(pose, buffer, light, overlay, colour);
+        bone.loadPose(built);
+        pose.popPose();
     }
 
     public static LayerDefinition createLayer() {
@@ -267,8 +477,8 @@ public class RelicColossusModel extends HierarchicalModel<RelicColossus> {
 
             leg(body, LIMBS[0], 44, false);
             leg(body, LIMBS[1], -40, false);
-            leg(body, LIMBS[2], 119, true);
-            leg(body, LIMBS[3], -122, true);
+            leg(body, LIMBS[2], ColossusStrike.LIMB_YAW[0], true);
+            leg(body, LIMBS[3], ColossusStrike.LIMB_YAW[1], true);
         }
 
         // ---- The ball ----
@@ -321,6 +531,22 @@ public class RelicColossusModel extends HierarchicalModel<RelicColossus> {
                 float phi = (i + 0.5f) / blocks * 2 * (float) Math.PI;
                 ringBox(body, i % 2 == 0 ? Piece.SOCKET_STONE : Piece.SOCKET_METAL, phi, 52, -122 - (i % 2) * 3);
                 ringBox(body, Piece.RIM, phi, 45.5f, -119);
+            }
+            // Behind it, the hole it sits in: a dark well as wide as the rim, closed at the back, so that one
+            // does not see past the eye into the hollow ball, even when the eye is turned to the side.
+            int sides = 9;
+            for (int i = 0; i < sides; i++) {
+                float phi = (i + 0.25f) / sides * 2 * (float) Math.PI;
+                Vector3f outward = new Vector3f(cos(phi), sin(phi), 0);
+                // Each lies along the well, its front to the middle.
+                add(body, box(CubeListBuilder.create(), Piece.CORE, -Piece.CORE.w / 2f, -Piece.CORE.h / 2f, 0),
+                        new Vector3f(outward).mul(48).add(0, 0, -86),
+                        turn(new Vector3f(outward).cross(0, 0, 1), new Vector3f(outward).negate()));
+            }
+            for (int x = -1; x <= 1; x++) {
+                for (int y = -1; y <= 1; y++) {
+                    add(body, plate(Piece.CORE), new Vector3f(x * Piece.CORE.w, y * Piece.CORE.h, -63), new Quaternionf());
+                }
             }
             // The eye itself, a ball of plates in it that can turn.
             PartDefinition eye = body.addOrReplaceChild("eye", CubeListBuilder.create(), PartPose.offset(0, 0, -82));
@@ -451,7 +677,7 @@ public class RelicColossusModel extends HierarchicalModel<RelicColossus> {
          */
         private void leg(Bone body, String name, float yaw, boolean great) {
             Vector3f side = new Vector3f(sin(rad(yaw)), 0, cos(rad(yaw)));
-            Vector3f hip = at(side, 92, CENTRE + 34), knee = great ? at(side, 206, 410.3f) : at(side, 196, 346),
+            Vector3f hip = at(side, HIP_OUT, HIP_HEIGHT), knee = great ? at(side, 206, 410.3f) : at(side, 196, 346),
                     shin = great ? at(side, 276, 300) : at(side, 258, 258), foot = at(side, great ? 292 : 270, FOOT);
             Vector3f up = new Vector3f(side).add(0, -1, 0);
             Bone upper = segment(body, name + "_upper", hip, knee, up, great ? 5 : 3);
@@ -461,8 +687,8 @@ public class RelicColossusModel extends HierarchicalModel<RelicColossus> {
             // The foot: broad claws splayed flat around a joint, with a spur behind.
             Bone claw = lower.child(name + "_claw", foot, turn(new Vector3f(0, 1, 0), side));
             joint(claw.part, 0.2f);
-            for (float turn : new float[]{-84, -30, 30, 84, 180}) {
-                finger(claw.part, rad(turn), 14, 1.2f, 0.62f);
+            for (int i = 0; i < FINGERS.length; i++) {
+                finger(claw.part, "finger_" + i, rad(FINGERS[i]), 14, 1.2f, 0.62f);
             }
         }
 
@@ -500,8 +726,8 @@ public class RelicColossusModel extends HierarchicalModel<RelicColossus> {
          * A finger of a claw around the claw's +y, at {@code around} and {@code out} from its middle:
          * its first bone leaning {@code lean} outward, the talon on it {@code tip}.
          */
-        private void finger(PartDefinition claw, float around, float out, float lean, float tip) {
-            PartDefinition base = claw.addOrReplaceChild("finger_" + parts++, CubeListBuilder.create(),
+        private void finger(PartDefinition claw, String name, float around, float out, float lean, float tip) {
+            PartDefinition base = claw.addOrReplaceChild(name, CubeListBuilder.create(),
                     PartPose.offsetAndRotation(0, 0, 0, 0, around, 0));
             PartDefinition bone = add(base, box(CubeListBuilder.create(), Piece.CLAW, -Piece.CLAW.w / 2f, 0, -Piece.CLAW.d / 2f),
                     new Vector3f(0, 4, -out), new Quaternionf().rotateX(-lean));

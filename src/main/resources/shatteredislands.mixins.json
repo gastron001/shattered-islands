@@ -20,6 +20,7 @@
     "client.CameraMixin",
     "client.CreativeModeInventoryScreenMixin",
     "client.HumanoidArmorLayerMixin",
+    "client.HumanoidModelMixin",
     "client.CreativeModeTabsAccessor",
     "client.ItemPickerMenuMixin",
     "client.LevelRendererMixin",

@@ -52,7 +52,7 @@ public final class ModEntities {
                     .sized(com.example.shatteredislands.entity.RiftSword.WIDTH, com.example.shatteredislands.entity.RiftSword.HEIGHT)
                     .fireImmune().clientTrackingRange(32).updateInterval(1).build("rift_sword"));
 
-    /** A boss, only its looks so far. */
+    /** A boss, see world/depths/ColossusFight. */
     public static final DeferredHolder<EntityType<?>, EntityType<RelicColossus>> RELIC_COLOSSUS = ENTITIES.register("relic_colossus",
             () -> EntityType.Builder.of(RelicColossus::new, MobCategory.MONSTER)
                     .sized(RelicColossus.WIDTH, RelicColossus.HEIGHT).eyeHeight(RelicColossus.EYE_HEIGHT).fireImmune()

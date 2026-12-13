@@ -1,6 +1,7 @@
 package com.example.shatteredislands.client.boss;
 
 import com.example.shatteredislands.ShatteredIslands;
+import com.example.shatteredislands.client.depths.ColossusFightView;
 import com.example.shatteredislands.client.depths.DepthsView;
 import com.example.shatteredislands.entity.RelicColossus;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -44,7 +45,7 @@ public class RelicColossusRenderer extends MobRenderer<RelicColossus, RelicColos
 
     @Override
     public boolean shouldRender(RelicColossus colossus, Frustum frustum, double x, double y, double z) {
-        return !colossus.isHidden() && super.shouldRender(colossus, frustum, x, y, z);
+        return !colossus.isHidden() && !ColossusFightView.draws(colossus) && super.shouldRender(colossus, frustum, x, y, z);
     }
 
     @Override

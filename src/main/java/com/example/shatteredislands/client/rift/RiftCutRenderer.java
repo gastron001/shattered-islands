@@ -43,6 +43,13 @@ public class RiftCutRenderer extends EntityRenderer<RiftCut> {
         pose.translate(0, RiftCut.HEIGHT / 2, 0);
         pose.mulPose(Axis.YP.rotationDegrees(-cut.getYRot()));
         pose.mulPose(Axis.ZP.rotation(cut.tilt()));
+        draw(pose, buffers, drawn, width, closing, age);
+        pose.popPose();
+        super.render(cut, yaw, partialTick, pose, buffers, light);
+    }
+
+    /** A rift's slash around 0, 0, 0, along y: see {@link RiftCut#drawn}, {@link RiftCut#width} and {@link RiftCut#closing}. */
+    public static void draw(PoseStack pose, MultiBufferSource buffers, float drawn, float width, float closing, float age) {
         Matrix4f m = pose.last().pose();
         float half = LENGTH / 2;
         // the glow first, wide and soft, then the cut itself (a hairline while it is traced)
@@ -50,8 +57,6 @@ public class RiftCutRenderer extends EntityRenderer<RiftCut> {
                 (int) (150 * Math.max(width, 0.3f) * closing), age, 0f);
         slash(m, buffers.getBuffer(RenderType.entityTranslucentEmissive(CUT)), half, drawn, Math.max(WIDE * width, 0.025f * closing),
                 (int) (255 * Math.min(1, closing * 3)), age, 0.06f);
-        pose.popPose();
-        super.render(cut, yaw, partialTick, pose, buffers, light);
     }
 
     /**

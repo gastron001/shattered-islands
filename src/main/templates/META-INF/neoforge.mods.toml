@@ -70,6 +70,14 @@ config="shatteredislands.sable.mixins.json"
     ordering="NONE"
     side="BOTH"
 
+# Create: Radars (5.1 and up): radars show waves from where the Relic Colossus lies.
+[[dependencies.${mod_id}]]
+    modId="create_radar"
+    type="optional"
+    versionRange="[0,)"
+    ordering="NONE"
+    side="CLIENT"
+
 # JEI: undiscovered items and recipes stay hidden.
 [[dependencies.${mod_id}]]
     modId="jei"
