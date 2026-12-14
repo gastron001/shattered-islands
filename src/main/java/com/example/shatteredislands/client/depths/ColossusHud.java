@@ -52,6 +52,8 @@ public final class ColossusHud {
         double since = ColossusFightView.since(partial);
         if (ColossusFightView.on()) {
             timer(graphics, minecraft.font, ColossusFightView.timeLeft(partial), since, (float) Mth.clamp(since / 20, 0, 1), partial);
+        } else if (ColossusFightView.cooling(partial) >= 0) {
+            cooling(graphics, ColossusFightView.cooling(partial), ColossusFightView.moduleHits());
         } else if (ColossusFightView.over()) {
             if (since < 20) {
                 timer(graphics, minecraft.font, 0, since + 1000, (float) (1 - since / 20), partial);
@@ -132,7 +134,37 @@ public final class ColossusHud {
         }
     }
 
-    /** A piece of what goes out to one side: {@code from} and {@code to} count from {@code in} that way. */
+    // ---- Its cooling ----
+
+    /**
+     * While the colossus cools, its module out to be hit: a bar of cold light, burning down from both ends toward the
+     * middle as the time runs out, and under it a mark for each of the module's three lives, dark once it is hit.
+     */
+    private static void cooling(GuiGraphics graphics, double left, int hits) {
+        // In as it begins, out as it ends.
+        int alpha = (int) (255 * Mth.clamp((1 - left) * 12, 0, 1) * Mth.clamp(left * 20, 0, 1));
+        if (alpha < 8) {
+            return;
+        }
+        int middle = graphics.guiWidth() / 2, y = 13, length = (int) Math.round(FUSE * left);
+        boolean last = left < 0.25;
+        for (int side = -1; side <= 1; side += 2) {
+            bar(graphics, middle, side, 0, FUSE + 1, y - 2, y + 3, fade(0x06090C, alpha * 3 / 4));
+            bar(graphics, middle, side, 1, FUSE, y - 1, y + 2, fade(0x142028, alpha));
+            bar(graphics, middle, side, 0, length, y - 1, y + 2, fade(last ? 0x3A78A8 : 0x3AA8D8, alpha));
+            bar(graphics, middle, side, 0, length, y - 1, y, fade(0xC8F4FF, alpha));
+            if (length > 1) {
+                bar(graphics, middle, side, length - 1, length + 1, y - 2, y + 3, fade(0xF0FCFF, alpha));
+            }
+        }
+        for (int i = 0; i < ColossusFight.MODULE_HITS; i++) {
+            int x = middle + (i - 1) * 9;
+            graphics.fill(x - 3, y + 6, x + 4, y + 13, fade(0x06090C, alpha));
+            graphics.fill(x - 2, y + 7, x + 3, y + 12, fade(i < ColossusFight.MODULE_HITS - hits ? 0x78E2FF : 0x3A1410, alpha));
+        }
+    }
+
+        /** A piece of what goes out to one side: {@code from} and {@code to} count from {@code in} that way. */
     private static void bar(GuiGraphics graphics, int in, int side, int from, int to, int top, int bottom, int colour) {
         if (to > from) {
             graphics.fill(side > 0 ? in + from : in - to + 1, top, side > 0 ? in + to : in - from + 1, bottom, colour);

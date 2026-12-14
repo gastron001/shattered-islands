@@ -102,6 +102,7 @@ final class DepthsBlocks {
             case PILLAR -> Sunstone.SUNSTONE_PILLAR.get().defaultBlockState();
             case PARAPET -> Blocks.STONE_BRICK_WALL.defaultBlockState();
             case DECK_SLAB -> Blocks.STONE_BRICK_SLAB.defaultBlockState();
+            case AIR -> Blocks.AIR.defaultBlockState();
         };
     }
 }

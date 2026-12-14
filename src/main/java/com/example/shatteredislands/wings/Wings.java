@@ -32,8 +32,8 @@ import net.neoforged.neoforge.registries.DeferredRegister;
  * the rite the mage's notes describe (see SoaringRite), and goes no higher than III. Shown on the wearer's back and as a bar beside
  * the hotbar (client/WingsHud).
  *
- * <p>Making them takes two parts that stay a mystery until made: the Solarium Strut and the
- * Sunheart. The wings' own recipe is learned from a page of the Research Log, the first book (see
+ * <p>Making them takes two parts that stay a mystery until made, or until the player has had a woken Solarium
+ * Ingot: the Solarium Strut and the Sunheart; and two phantom membranes, blacked out in the book until had. The wings' own recipe is learned from a page of the Research Log, the first book (see
  * Discovery); until then it cannot be crafted.
  */
 public final class Wings {

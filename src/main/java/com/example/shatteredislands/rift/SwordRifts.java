@@ -88,7 +88,7 @@ public final class SwordRifts {
     private static final DeferredRegister.DataComponents COMPONENTS =
             DeferredRegister.createDataComponents(Registries.DATA_COMPONENT_TYPE, ShatteredIslands.MOD_ID);
 
-    /** The pedestals a sword remembers, newest first, at most {@link #MAX_ANCHORS}. */
+    /** The pedestals a sword remembers, newest first, as many as it was set in (forgotten only by hand). */
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<List<UUID>>> ANCHORS =
             COMPONENTS.registerComponentType("rift_anchors", builder -> builder.persistent(UUIDUtil.CODEC.listOf())
                     .networkSynchronized(UUIDUtil.STREAM_CODEC.apply(ByteBufCodecs.list())));
@@ -101,7 +101,6 @@ public final class SwordRifts {
             COMPONENTS.registerComponentType("sword_id", builder -> builder.persistent(UUIDUtil.CODEC)
                     .networkSynchronized(UUIDUtil.STREAM_CODEC));
 
-    public static final int MAX_ANCHORS = 8;
     /** Charge, in ticks: to cut a rift, to hold it open without Soaring, added per level of Soaring. */
     public static final int OPEN_COST = 100, BASE_HOLD = 600, HOLD_PER_LEVEL = 400;
     /** A rift is only cut with at least this much left to hold it by. */
@@ -239,9 +238,6 @@ public final class SwordRifts {
         List<UUID> list = new ArrayList<>(anchors(sword));
         list.remove(pedestal);
         list.add(0, pedestal);
-        while (list.size() > MAX_ANCHORS) {
-            list.remove(list.size() - 1);
-        }
         sword.set(ANCHORS.get(), List.copyOf(list));
     }
 
@@ -419,23 +415,31 @@ public final class SwordRifts {
 
     // ---- talking to the player's game ----
 
-    /** One remembered pedestal as the sword's list shows it. distance -1: in another dimension, out of reach. */
-    public record Destination(UUID id, Component name, int distance, boolean gone) {
+    /**
+     * One remembered pedestal as the sword's list shows it: its dimension (none if it is gone), and distance -1 when
+     * that is not the player's own, out of reach.
+     */
+    public record Destination(UUID id, Component name, java.util.Optional<ResourceLocation> dimension, int distance, boolean gone) {
         static final StreamCodec<RegistryFriendlyByteBuf, Destination> STREAM_CODEC = StreamCodec.composite(
                 UUIDUtil.STREAM_CODEC, Destination::id,
                 ComponentSerialization.TRUSTED_STREAM_CODEC, Destination::name,
+                ByteBufCodecs.optional(ResourceLocation.STREAM_CODEC), Destination::dimension,
                 ByteBufCodecs.INT, Destination::distance,
                 ByteBufCodecs.BOOL, Destination::gone,
                 Destination::new);
     }
 
-    /** Server to client: open the list of destinations for the sword in this hand; its charge, and whether that is enough to cut. */
-    public record ListPayload(int hand, int percent, boolean canCut, List<Destination> destinations) implements CustomPacketPayload {
+    /**
+     * Server to client: open the list of destinations for the sword in this hand; its charge, whether that is enough to
+     * cut, and the dimension the player is in.
+     */
+    public record ListPayload(int hand, int percent, boolean canCut, ResourceLocation here, List<Destination> destinations) implements CustomPacketPayload {
         public static final Type<ListPayload> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(ShatteredIslands.MOD_ID, "rift_destinations"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ListPayload> STREAM_CODEC = StreamCodec.composite(
                 ByteBufCodecs.VAR_INT, ListPayload::hand,
                 ByteBufCodecs.VAR_INT, ListPayload::percent,
                 ByteBufCodecs.BOOL, ListPayload::canCut,
+                ResourceLocation.STREAM_CODEC, ListPayload::here,
                 Destination.STREAM_CODEC.apply(ByteBufCodecs.list()), ListPayload::destinations,
                 ListPayload::new);
 
@@ -482,15 +486,16 @@ public final class SwordRifts {
         for (UUID id : anchors) {
             Pedestal pedestal = registry.find(id);
             if (pedestal == null) {
-                list.add(new Destination(id, Component.empty(), -1, true));
+                list.add(new Destination(id, Component.empty(), java.util.Optional.empty(), -1, true));
             } else {
                 int distance = pedestal.dimension().equals(player.level().dimension())
                         ? (int) Math.round(Math.sqrt(player.blockPosition().distSqr(pedestal.pos()))) : -1;
-                list.add(new Destination(id, pedestal.name(), distance, false));
+                list.add(new Destination(id, pedestal.name(), java.util.Optional.of(pedestal.dimension().location()), distance, false));
             }
         }
         int percent = Math.round(100f * charge(sword, player.level()) / maxCharge(sword, player.level()));
-        PacketDistributor.sendToPlayer(player, new ListPayload(hand.ordinal(), percent, canCut(sword, player.level()), list));
+        PacketDistributor.sendToPlayer(player, new ListPayload(hand.ordinal(), percent, canCut(sword, player.level()),
+                player.level().dimension().location(), list));
     }
 
     /** The player sneaked and used the sword: close the rift it keeps. */

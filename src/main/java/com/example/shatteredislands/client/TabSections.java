@@ -6,10 +6,8 @@ import com.example.shatteredislands.mixin.client.CreativeModeTabsAccessor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
-import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTab;
-import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -56,17 +54,13 @@ public final class TabSections {
         }
     }
 
-    /** Builds the creative tabs again (also the search tab), as the game does when they change. */
+    /**
+     * Marks the creative tabs out of date. The creative screen builds them again itself, when it opens or, if it
+     * is open, on its next tick: only then does it also rebuild the search tabs' search trees. Building them here
+     * instead would leave those trees empty, and searching would find nothing.
+     */
     private static void rebuildTabs() {
-        Minecraft minecraft = Minecraft.getInstance();
-        LocalPlayer player = minecraft.player;
-        if (player == null) {
-            return;  // they are built when the inventory is first opened
-        }
         CreativeModeTabsAccessor.shatteredislands$setCachedParameters(null);
-        CreativeModeTabs.tryRebuildTabContents(player.connection.enabledFeatures(),
-                minecraft.options.operatorItemsTab().get() && player.canUseGameMasterBlocks(),
-                player.level().registryAccess());
     }
 
     @SubscribeEvent

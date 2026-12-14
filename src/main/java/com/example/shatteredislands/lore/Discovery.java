@@ -34,8 +34,10 @@ import java.util.List;
  *       and recipes show in JEI and EMI).</li>
  *   <li>{@link #WINGS}: read the wings page of the Research Log long enough (the wings'
  *       recipe can be crafted and shows).</li>
- *   <li>{@link #STRUT}, {@link #HEART}: made a Solarium Strut, a Sunheart (they, and their recipes,
- *       show).</li>
+ *   <li>{@link #STRUT}, {@link #HEART}: made a Solarium Strut, a Sunheart, or had a woken Solarium Ingot (they,
+ *       and their recipes, show).</li>
+ *   <li>{@link #MEMBRANE}: had a phantom membrane; until then the two in the wings' recipe are blacked out in the
+ *       Research Log (client/LoreBookScreen).</li>
  *   <li>{@link #SWORD}: made a Solarium Sword (the Soaring rite shows it among what it is for).</li>
  *   <li>{@link #INGOT_READ}, {@link #RITE_READ}, {@link #TOOL_READ}, {@link #SWORD_READ}: read long enough the page of a
  *       book that shows how solarium is woken (book 1), the Soaring rite (book 2), the solarium
@@ -60,6 +62,8 @@ public final class Discovery {
     public static final int VISITED = 1, SOLARIUM = 2, WINGS = 4, STRUT = 8, HEART = 16, SWORD = 32,
             INGOT_READ = 64, RITE_READ = 128, TOOL_READ = 256, INGOT_MADE = 512, SOARING_MADE = 1024, DULL_FOUND = 2048,
             NOTE_READ = 4096, WOKEN_FOUND = 8192, SWORD_READ = 16384;
+    /** Well clear of the books' {@link #BOOK_DONE} flags, which other volumes' numbers would shift into. */
+    public static final int MEMBRANE = 1 << 24;
     /** Books 1 to 4 read to the end: this flag, shifted by the book's number less one (see {@link #bookDone}). */
     private static final int BOOK_DONE = 32768;
     /** The "page" a {@link ReadPayload} names when the book's last opening has been read. */
@@ -127,6 +131,12 @@ public final class Discovery {
             }
             if (stack.is(Solarium.RAW_SOLARIUM.get()) || stack.is(Solarium.SOLARIUM_ORE.get().asItem())) {
                 add(player, SOLARIUM, true);  // also without the advancement, which waits for its tree
+            }
+            if (stack.is(Solarium.SOLARIUM_INGOT.get())) {
+                knowParts(player, true);
+            }
+            if (stack.is(net.minecraft.world.item.Items.PHANTOM_MEMBRANE)) {
+                add(player, MEMBRANE, true);
             }
             if (stack.is(Solarium.SOLARIUM_INGOT.get()) || stack.is(Solarium.SOLARIUM_NUGGET.get())
                     || stack.is(Solarium.SOLARIUM_BLOCK.get().asItem())) {
@@ -202,6 +212,9 @@ public final class Discovery {
                 if (player.level().dimension().equals(ShatteredIslands.DIMENSION)) {
                     add(player, VISITED, false);
                 }
+                if (has(player, INGOT_MADE)) {
+                    knowParts(player, false);  // made the ingot before the parts came with it
+                }
                 sync(player);
             }
         });
@@ -244,6 +257,7 @@ public final class Discovery {
                     add(player, SWORD, true);
                 } else if (made.is(Solarium.SOLARIUM_INGOT.get())) {
                     add(player, INGOT_MADE, true);
+                    knowParts(player, true);
                 }
             }
         });
@@ -316,6 +330,12 @@ public final class Discovery {
         if (player instanceof ServerPlayer server) {
             add(server, flag, true);
         }
+    }
+
+    /** Whoever has had the woken ingot knows the wings' two parts made of it: the strut and the heart. */
+    private static void knowParts(ServerPlayer player, boolean tell) {
+        add(player, STRUT, tell);
+        add(player, HEART, tell);
     }
 
     public static boolean has(Player player, int flag) {

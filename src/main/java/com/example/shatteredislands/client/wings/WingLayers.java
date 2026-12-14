@@ -76,7 +76,7 @@ public final class WingLayers {
         }
     }
 
-    /** On the back of a player wearing Solarium Wings (chest, Curios or Accessories slot): spread and flapping while in the air. */
+    /** On the back of a player wearing Solarium Wings (chest, Curios or Accessories slot): spread and flapping while they fly. */
     public static class Player extends RenderLayer<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>> {
         private final MetalWings wings;
 
@@ -95,7 +95,10 @@ public final class WingLayers {
             getParentModel().body.translateAndRotate(pose);
             pose.translate(0, 0.5f / 16, 2.6f / 16);   // high on the back, at the top of the shoulders
             pose.scale(0.75f, 0.75f, 0.75f);
-            boolean airborne = !player.onGround() || player.getAbilities().flying;
+            // Spread and beating only when they are flown, not in any fall: the client knows that of
+            // its own player; of others, it is taken from being up off the ground and not dropping fast.
+            boolean airborne = player == net.minecraft.client.Minecraft.getInstance().player ? player.getAbilities().flying
+                    : !player.onGround() && !player.isFallFlying() && player.getY() - player.yo > -0.45;
             float[] motion = MetalWings.motion(true, ageInTicks * (player.getAbilities().flying ? 1.3f : 1));
             wings.pose(open(player, airborne), motion[1]);
             wings.render(pose, buffers, light);

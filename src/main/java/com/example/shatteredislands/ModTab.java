@@ -188,7 +188,7 @@ public final class ModTab {
      * Whether this stack shows as something not yet discovered (an unknown ingot or gem), wherever
      * it is drawn (client/UnknownItems): the dull ingot until the player has had one or found
      * solarium (its ore or raw solarium, Discovery#SOLARIUM), the woken
-     * ingot until they have made one, the wings' parts until made.
+     * ingot until they have made one, the wings' parts until made or the woken ingot had (Discovery#STRUT).
      */
     public static boolean unknown(ItemStack stack) {
         Item item = stack.getItem();

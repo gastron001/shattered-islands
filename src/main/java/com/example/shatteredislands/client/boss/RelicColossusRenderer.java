@@ -65,6 +65,20 @@ public class RelicColossusRenderer extends MobRenderer<RelicColossus, RelicColos
         }
     }
 
+    /** Draws only the claw it has lost, lying where it fell (the pose stack turned as it lies). */
+    public void renderManipulator(RelicColossus colossus, float partialTick, PoseStack pose, MultiBufferSource buffers, int light) {
+        float body = colossus.yBodyRot, bodyBefore = colossus.yBodyRotO;
+        colossus.yBodyRot = colossus.yBodyRotO = 0;
+        model.setManipulatorOnly(true);
+        try {
+            render(colossus, 0, partialTick, pose, buffers, light);
+        } finally {
+            model.setManipulatorOnly(false);
+            colossus.yBodyRot = body;
+            colossus.yBodyRotO = bodyBefore;
+        }
+    }
+
     private static ResourceLocation texture(String name) {
         return ResourceLocation.fromNamespaceAndPath(ShatteredIslands.MOD_ID, "textures/entity/" + name + ".png");
     }

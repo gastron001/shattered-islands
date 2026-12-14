@@ -38,6 +38,8 @@ public final class ClientSetup {
         // item/enchanted_book.json picks it by this value, the book's Soaring level over three.
         // Items not yet discovered look unknown (client/UnknownItems).
         event.enqueueWork(com.example.shatteredislands.client.lore.UnknownItems::registerProperties);
+        // In the Shattered Islands compasses lead to the rift, or to the colossus (client/world/RiftCompass).
+        event.enqueueWork(com.example.shatteredislands.client.world.RiftCompass::register);
         event.enqueueWork(() -> net.minecraft.client.renderer.item.ItemProperties.register(
                 net.minecraft.world.item.Items.ENCHANTED_BOOK, ResourceLocation.fromNamespaceAndPath(ShatteredIslands.MOD_ID, "soaring"),
                 (stack, level, entity, seed) -> {

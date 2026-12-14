@@ -13,10 +13,12 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.neoforged.neoforge.network.PacketDistributor;
 
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -26,18 +28,32 @@ import java.util.List;
  * engraved name and how far it is, or that it is in another world (out of reach), or, for a
  * pedestal that is gone, a garbled memory fading out. Picking one cuts the rift; the small mark
  * beside it forgets it. Below, the sword's charge, as a bar of light.
+ *
+ * <p>The sword remembers every pedestal it was set in, so the list scrolls (the wheel, or the bar of light at its
+ * side) once it is longer than fits. Memories are grouped by dimension, the player's own first; with more than one
+ * dimension among them, a choice above the list shows them all or only one dimension's.
  */
 public final class RiftDestinationScreen extends Screen {
     private static final int PANEL_W = 280, HEADER = 58, ROW_H = 24, FOOTER = 66, ROW_W = 248, FORGET_W = 18;
+    /** The dimension choice's height, when there is one; most memories shown at once; the scroll bar's width. */
+    private static final int FILTER_H = 20, MAX_ROWS = 8, BAR_W = 4;
     /** Solarium gold, its pale light, its dim embers, and the panel's dark. */
     private static final int GOLD = 0xFFD9A441, PALE = 0xFFFFE6A8, EMBER = 0xFF8A6430, DIM = 0xFF5C4A34;
     private static final int MOTES = 28;
     private static final long SURFACE_MS = 260, STAGGER_MS = 80;
 
     private final SwordRifts.ListPayload list;
-    private final long openedAt = Util.getMillis();
+    private long openedAt = Util.getMillis();
     private final float[] moteX = new float[MOTES], moteSpeed = new float[MOTES], motePhase = new float[MOTES];
     private int left, top, panelH;
+    /** The dimensions among the memories, the player's own first, then by name. */
+    private final List<ResourceLocation> dimensions;
+    /** The dimension shown alone; null: all of them. */
+    private ResourceLocation only;
+    /** The memories shown, in order; the first shown in a row, how many rows there are, where they start; dragging the bar. */
+    private List<SwordRifts.Destination> shown = List.of();
+    private int scroll, rows, listTop;
+    private boolean dragging;
 
     private RiftDestinationScreen(SwordRifts.ListPayload list) {
         super(Component.translatable("shatteredislands.rift_screen.memory"));
@@ -48,22 +64,62 @@ public final class RiftDestinationScreen extends Screen {
             moteSpeed[i] = 0.012f + random.nextFloat() * 0.025f;
             motePhase[i] = random.nextFloat();
         }
+        dimensions = list.destinations().stream().flatMap(d -> d.dimension().stream()).distinct()
+                .sorted(Comparator.comparing((ResourceLocation d) -> !d.equals(list.here()))
+                        .thenComparing(d -> dimensionName(d).getString()))
+                .toList();
     }
 
     public static void open(SwordRifts.ListPayload list) {
-        Minecraft.getInstance().setScreen(list.destinations().isEmpty() ? null : new RiftDestinationScreen(list));
+        Minecraft minecraft = Minecraft.getInstance();
+        if (list.destinations().isEmpty()) {
+            minecraft.setScreen(null);
+            return;
+        }
+        RiftDestinationScreen screen = new RiftDestinationScreen(list);
+        // The list sent again (a memory forgotten): as it was, the same dimension shown, scrolled as far.
+        if (minecraft.screen instanceof RiftDestinationScreen old && old.list.hand() == list.hand()) {
+            screen.openedAt = old.openedAt;
+            screen.only = screen.dimensions.contains(old.only) ? old.only : null;
+            screen.scroll = old.scroll;
+        }
+        minecraft.setScreen(screen);
+    }
+
+    /** Whether there is a choice of dimension to make. */
+    private boolean choosing() {
+        return dimensions.size() > 1;
+    }
+
+    /** The order memories are shown in: the player's own dimension first, the others as {@link #dimensions}, lost ones last. */
+    private int rank(SwordRifts.Destination destination) {
+        return destination.dimension().map(dimensions::indexOf).orElse(dimensions.size());
     }
 
     @Override
     protected void init() {
-        List<SwordRifts.Destination> destinations = list.destinations();
-        panelH = HEADER + destinations.size() * ROW_H + FOOTER;
+        if (only != null && !dimensions.contains(only)) {
+            only = null;
+        }
+        shown = list.destinations().stream()
+                .filter(d -> only == null || d.dimension().filter(only::equals).isPresent())
+                .sorted(Comparator.comparingInt(this::rank))
+                .toList();
+        int filter = choosing() ? FILTER_H : 0;
+        int room = (height - 8 - HEADER - filter - FOOTER) / ROW_H;
+        rows = Math.max(1, Math.min(Math.min(MAX_ROWS, room), shown.size()));
+        scroll = Mth.clamp(scroll, 0, Math.max(0, shown.size() - rows));
+        panelH = HEADER + filter + rows * ROW_H + FOOTER;
         left = (width - PANEL_W) / 2;
         top = Math.max(4, (height - panelH) / 2);
+        listTop = top + HEADER + filter;
         int rowLeft = left + (PANEL_W - ROW_W) / 2;
-        for (int i = 0; i < destinations.size(); i++) {
-            SwordRifts.Destination destination = destinations.get(i);
-            int y = top + HEADER + i * ROW_H;
+        if (choosing()) {
+            addRenderableWidget(new DimensionChoice(rowLeft, top + HEADER - 2, ROW_W, FILTER_H - 4));
+        }
+        for (int i = 0; i < rows && scroll + i < shown.size(); i++) {
+            SwordRifts.Destination destination = shown.get(scroll + i);
+            int y = listTop + i * ROW_H;
             Memory memory = new Memory(rowLeft, y, ROW_W - FORGET_W - 4, ROW_H - 4, destination, i);
             memory.active = list.canCut() && !destination.gone() && destination.distance() >= 0;
             addRenderableWidget(memory);
@@ -79,6 +135,120 @@ public final class RiftDestinationScreen extends Screen {
             onClose();
         }
         // Forgetting: the server sends the list again, which opens a fresh screen.
+    }
+
+    /** Whether the list is longer than fits, and scrolls. */
+    private boolean scrolls() {
+        return shown.size() > rows;
+    }
+
+    /** The scroll bar's track: x, top and bottom. */
+    private int barX() {
+        return left + PANEL_W - (PANEL_W - ROW_W) / 2 + 4;
+    }
+
+    private void scrollTo(int first) {
+        int to = Mth.clamp(first, 0, Math.max(0, shown.size() - rows));
+        if (to != scroll) {
+            scroll = to;
+            rebuildWidgets();
+        }
+    }
+
+    /** Scrolls so that the bar's middle is at this height on the screen. */
+    private void dragTo(double mouseY) {
+        int track = rows * ROW_H - 4;
+        int thumb = thumbHeight();
+        double t = (mouseY - listTop - thumb / 2.0) / Math.max(1, track - thumb);
+        scrollTo((int) Math.round(Mth.clamp(t, 0, 1) * (shown.size() - rows)));
+    }
+
+    private int thumbHeight() {
+        int track = rows * ROW_H - 4;
+        return Math.max(12, track * rows / Math.max(1, shown.size()));
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (scrolls() && scrollY != 0) {
+            scrollTo(scroll - (int) Math.signum(scrollY));
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 0 && scrolls() && mouseX >= barX() - 3 && mouseX <= barX() + BAR_W + 3
+                && mouseY >= listTop && mouseY <= listTop + rows * ROW_H - 4) {
+            dragging = true;
+            dragTo(mouseY);
+            return true;
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (dragging) {
+            dragTo(mouseY);
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        dragging = false;
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (scrolls() && (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_UP || keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_DOWN)) {
+            scrollTo(scroll + (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_PAGE_UP ? -rows : rows));
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    /** Shows the next dimension alone, or after the last one all of them again (back: the other way round). */
+    private void nextDimension(boolean back) {
+        int at = only == null ? -1 : dimensions.indexOf(only);
+        int next = at + (back ? -1 : 1);
+        if (next < -1) {
+            next = dimensions.size() - 1;
+        } else if (next >= dimensions.size()) {
+            next = -1;
+        }
+        only = next < 0 ? null : dimensions.get(next);
+        scroll = 0;
+        openedAt = Util.getMillis() - SURFACE_MS;  // the memories surface again; the heading stays
+        rebuildWidgets();
+    }
+
+    /**
+     * A dimension's name: the mod's own word for it if there is one, or what Traveler's Titles (or the dimension's
+     * mod) calls it, else its id made readable.
+     */
+    static Component dimensionName(ResourceLocation dimension) {
+        for (String key : new String[]{
+                "shatteredislands.dimension." + dimension.getNamespace() + "." + dimension.getPath(),
+                "travelerstitles." + dimension.getNamespace() + "." + dimension.getPath(),
+                "dimension." + dimension.getNamespace() + "." + dimension.getPath()}) {
+            if (net.minecraft.client.resources.language.I18n.exists(key)) {
+                return Component.translatable(key);
+            }
+        }
+        String path = dimension.getPath();
+        String[] words = path.substring(path.lastIndexOf('/') + 1).split("_");
+        StringBuilder name = new StringBuilder();
+        for (String word : words) {
+            if (!word.isEmpty()) {
+                name.append(name.isEmpty() ? "" : " ").append(Character.toUpperCase(word.charAt(0))).append(word.substring(1));
+            }
+        }
+        return Component.literal(name.toString());
     }
 
     /** How far the memory at this index has surfaced, 0 to 1, since the screen opened. */
@@ -149,9 +319,18 @@ public final class RiftDestinationScreen extends Screen {
         graphics.fill(centre - 2, lineY - 2, centre + 3, lineY + 3, alpha(GOLD, intro));
         graphics.fill(centre - 1, lineY - 1, centre + 2, lineY + 2, alpha(PALE, intro));
 
+        // The scroll bar: a dim track, a thumb of gold for the part shown.
+        if (scrolls()) {
+            int track = rows * ROW_H - 4, thumb = thumbHeight();
+            int thumbY = listTop + Math.round((track - thumb) * scroll / (float) (shown.size() - rows));
+            graphics.fill(barX(), listTop, barX() + BAR_W, listTop + track, 0xFF2A1E10);
+            graphics.fill(barX() + 1, listTop + 1, barX() + BAR_W - 1, listTop + track - 1, 0xFF140E07);
+            boolean lit = dragging || mouseX >= barX() - 3 && mouseX <= barX() + BAR_W + 3 && mouseY >= listTop && mouseY <= listTop + track;
+            graphics.fillGradient(barX(), thumbY, barX() + BAR_W, thumbY + thumb, lit ? PALE : GOLD, lit ? GOLD : EMBER);
+        }
+
         // The charge: a bar of light, full and breathing when a rift can be cut.
-        int count = list.destinations().size();
-        int barY = top + HEADER + count * ROW_H + 8;
+        int barY = listTop + rows * ROW_H + 8;
         int barW = 160, barX = centre - barW / 2;
         float charge = Mth.clamp(list.percent() / 100f, 0, 1);
         float pulse = 0.5f + 0.5f * Mth.sin(seconds() * 3f);
@@ -231,7 +410,8 @@ public final class RiftDestinationScreen extends Screen {
             }
             Component name = destination.name();
             Component where = destination.distance() < 0
-                    ? Component.translatable("shatteredislands.rift_screen.elsewhere").withStyle(ChatFormatting.ITALIC)
+                    ? destination.dimension().map(RiftDestinationScreen::dimensionName)
+                            .orElse(Component.translatable("shatteredislands.rift_screen.elsewhere")).copy().withStyle(ChatFormatting.ITALIC)
                     : Component.translatable("shatteredislands.rift_screen.blocks", destination.distance());
             int whereW = font.width(where);
             int nameRoom = w - 18 - 12 - whereW;
@@ -284,14 +464,60 @@ public final class RiftDestinationScreen extends Screen {
         }
     }
 
+    /** Above the list: which dimension's memories are shown, all or one; picked, the next (right-click: the one before). */
+    private final class DimensionChoice extends AbstractButton {
+        DimensionChoice(int x, int y, int width, int height) {
+            super(x, y, width, height, Component.empty());
+            setMessage(Component.translatable("shatteredislands.rift_screen.dimension",
+                    only == null ? Component.translatable("shatteredislands.rift_screen.all_dimensions") : dimensionName(only)));
+            setTooltip(Tooltip.create(Component.translatable("shatteredislands.rift_screen.dimension_hint")));
+        }
+
+        @Override
+        public void onPress() {
+            nextDimension(false);
+        }
+
+        @Override
+        public boolean mouseClicked(double mouseX, double mouseY, int button) {
+            if (button == 1 && active && visible && isMouseOver(mouseX, mouseY)) {
+                playDownSound(Minecraft.getInstance().getSoundManager());
+                nextDimension(true);
+                return true;
+            }
+            return super.mouseClicked(mouseX, mouseY, button);
+        }
+
+        @Override
+        protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+            Font font = Minecraft.getInstance().font;
+            boolean lit = isHoveredOrFocused();
+            int x = getX(), y = getY(), w = getWidth(), h = getHeight();
+            graphics.fill(x, y, x + w, y + h, lit ? 0x40D9A441 : 0x1AD9A441);
+            graphics.fill(x, y + h - 1, x + w, y + h, alpha(GOLD, lit ? 0.8f : 0.35f));
+            int textY = y + (h - 8) / 2;
+            int colour = lit ? PALE : GOLD;
+            graphics.drawString(font, "‹", x + 6, textY, colour, false);
+            graphics.drawString(font, "›", x + w - 6 - font.width("›"), textY, colour, false);
+            String text = font.plainSubstrByWidth(getMessage().getString(), w - 30);
+            graphics.drawCenteredString(font, text, x + w / 2, textY, colour);
+        }
+
+        @Override
+        protected void updateWidgetNarration(NarrationElementOutput output) {
+            defaultButtonNarrationText(output);
+        }
+    }
+
     /** What a memory reads as, for narration (and the button's message). */
     private static Component label(SwordRifts.Destination destination) {
         if (destination.gone()) {
             return Component.translatable("shatteredislands.rift_screen.gone");
         }
         if (destination.distance() < 0) {
-            return destination.name().copy().append(" · ")
-                    .append(Component.translatable("shatteredislands.rift_screen.elsewhere"));
+            MutableComponent label = destination.name().copy();
+            destination.dimension().ifPresent(dimension -> label.append(" · ").append(dimensionName(dimension)));
+            return label.append(" · ").append(Component.translatable("shatteredislands.rift_screen.elsewhere"));
         }
         MutableComponent where = Component.translatable("shatteredislands.rift_screen.blocks", destination.distance());
         return destination.name().copy().append(" · ").append(where);

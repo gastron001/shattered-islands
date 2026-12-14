@@ -52,7 +52,7 @@ import java.util.Map;
  *       "align": "left|center|right"}], "caption": key}}: a drawing from textures/gui/lore/, with
  *       translated labels over it and a caption under it;</li>
  *   <li>{@code {"recipe": "wings"}}: the Solarium Wings' recipe grid, its two mystery parts
- *       blacked out until made (gem or ingot by their c: tags). Staying on it for
+ *       blacked out until known (gem or ingot by their c: tags), and its phantom membranes until had. Staying on it for
  *       {@link #LEARN_MILLIS} teaches the recipe (see Discovery);</li>
  *   <li>{@code {"grid": [nine item ids, "" for none], "result": id | "result_enchantment": id}}: any
  *       crafting recipe, drawn the same way;</li>
@@ -880,16 +880,21 @@ public class LoreBookScreen extends Screen {
         return y + 3 * SLOT_SIZE + 4;
     }
 
-    /** The wings' recipe: struts in the corners, ingots at the sides, the heart in the middle, the wings after the arrow. */
+    /**
+     * The wings' recipe: struts in the corners, membranes above and below the heart in the middle, ingots at the
+     * sides, the wings after the arrow.
+     */
     private int drawRecipe(GuiGraphics graphics, int page, int x, int y, int mouseX, int mouseY) {
         int known = ModTab.discovered();
         ItemStack strut = new ItemStack(Wings.SOLARIUM_STRUT.get()), heart = new ItemStack(Wings.SUNHEART.get());
         ItemStack ingot = new ItemStack(Solarium.SOLARIUM_INGOT.get()), wings = new ItemStack(Wings.SOLARIUM_WINGS.get());
+        ItemStack membrane = new ItemStack(net.minecraft.world.item.Items.PHANTOM_MEMBRANE);
         boolean strutKnown = (known & Discovery.STRUT) != 0, heartKnown = (known & Discovery.HEART) != 0;
+        boolean membraneKnown = (known & Discovery.MEMBRANE) != 0;
         ItemStack[][] grid = {
-                {strut, ItemStack.EMPTY, strut},
+                {strut, membrane, strut},
                 {ingot, heart, ingot},
-                {strut, ItemStack.EMPTY, strut}};
+                {strut, membrane, strut}};
         int width = 3 * SLOT_SIZE + 18 + SLOT_SIZE;
         int gridX = x + (PAGE_W - width) / 2;
         for (int row = 0; row < 3; row++) {
@@ -900,7 +905,8 @@ public class LoreBookScreen extends Screen {
                 if (stack.isEmpty()) {
                     continue;
                 }
-                boolean mystery = stack.is(Wings.SOLARIUM_STRUT.get()) && !strutKnown || stack.is(Wings.SUNHEART.get()) && !heartKnown;
+                boolean mystery = stack.is(Wings.SOLARIUM_STRUT.get()) && !strutKnown || stack.is(Wings.SUNHEART.get()) && !heartKnown
+                        || stack.is(net.minecraft.world.item.Items.PHANTOM_MEMBRANE) && !membraneKnown;
                 boolean over = mouseX >= sx && mouseX < sx + SLOT_SIZE - 1 && mouseY >= sy && mouseY < sy + SLOT_SIZE - 1;
                 if (mystery) {
                     // Blacked out, but its kind shows: a gem or an ingot, by its c: tags.
@@ -913,8 +919,9 @@ public class LoreBookScreen extends Screen {
                     }
                     graphics.drawString(font, "?", sx + 6, sy + 5, 0xFFE8D8FF, true);
                     if (over) {
-                        tooltip = Component.translatable(kind == null ? "shatteredislands.wings.unknown_part"
-                                : "shatteredislands.wings.unknown_" + kind);
+                        tooltip = Component.translatable(stack.is(net.minecraft.world.item.Items.PHANTOM_MEMBRANE)
+                                ? "shatteredislands.wings.unknown_membrane"
+                                : kind == null ? "shatteredislands.wings.unknown_part" : "shatteredislands.wings.unknown_" + kind);
                     }
                 } else {
                     graphics.renderItem(stack, sx + 1, sy + 1);

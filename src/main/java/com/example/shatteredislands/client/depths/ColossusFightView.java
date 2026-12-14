@@ -4,8 +4,16 @@ import com.example.shatteredislands.ModEntities;
 import com.example.shatteredislands.ShatteredIslands;
 import com.example.shatteredislands.client.boss.RelicColossusModel;
 import com.example.shatteredislands.entity.RelicColossus;
+import com.example.shatteredislands.world.depths.ColossusFight;
+import com.example.shatteredislands.world.depths.ColossusRise;
 import com.example.shatteredislands.world.depths.ColossusStrike;
 import com.example.shatteredislands.world.depths.ColossusStrike.Kind;
+import com.example.shatteredislands.world.depths.ColossusStrike.Stance;
+import com.example.shatteredislands.ModSounds;
+import com.example.shatteredislands.client.boss.RelicColossusRenderer;
+import com.mojang.blaze3d.platform.GlStateManager;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.LightTexture;
 import com.example.shatteredislands.world.depths.DepthsShape;
 import com.example.shatteredislands.world.depths.DescentPayloads;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -54,7 +62,15 @@ import java.util.Random;
 /**
  * The fight with the Relic Colossus as the player sees it (the server runs it: world/depths/ColossusFight):
  * the ground each strike will hit, the limbs and the rocks that hit it, the player in the claw, the
- * colossus' eye following them, and the edge of the plaza, which the fight does not let them past.
+ * colossus' eye following them, and the edge of the plaza, which the fight does not let them past; then the
+ * colossus coming out of its cave (world/depths/ColossusRise, filmed by RiseScene).
+ *
+ * <p>While it is in its cave, nothing of it but its eye is seen from outside, and the limbs it reaches out with.
+ *
+ * <p>In the second phase it stands in the flattened ruins it leapt into ({@link #second}), where the fog is thinner:
+ * it is drawn where and as its strikes say, on four legs, turning, slamming down, spinning as a disc that glows
+ * hotter at its edge (the way it will go shown on the ground ahead of it), its cooling module out of its back; and
+ * at the end flung further into the ruins, where it lies in the smoke, one claw left behind.
  */
 @EventBusSubscriber(modid = ShatteredIslands.MOD_ID, value = Dist.CLIENT)
 public final class ColossusFightView {
@@ -93,11 +109,15 @@ public final class ColossusFightView {
     /** Blocks between two pieces of a row of earth. */
     private static final double EARTH_STEP = 1.5;
     private static final Vec3 DOWN = new Vec3(0, -1, 0);
+    /** How high the ball's middle is over where it stands, and how far out its shell is (blocks). */
+    private static final double BALL = 226 / 16.0, SHELL = 7.4;
     /** In the dark of the cave past this, one is near enough to the colossus to see its legs. */
     private static final double LEGS_SEEN_Z = DepthsShape.MOUTH_Z - 16;
 
     /** A state of this client's own: the player has been dealt a deadly blow (DeathScene). */
     private static final int LOST = 3;
+    /** How near the lair, or the middle, a colossus must be to be the one of this fight. */
+    private static final double FIND = 4;
 
     /** 0, or what DescentPayloads.Fight says, or {@link #LOST}; and the ticks since it did. */
     private static int state, since;
@@ -118,6 +138,25 @@ public final class ColossusFightView {
     /** Drawn when the server does not show the client the real one, too far off for it. */
     private static RelicColossus standIn;
     private static RelicColossus real;
+    /** The second phase: whether it has begun; where the colossus stands; how often its module has been hit. */
+    private static boolean second;
+    private static Stance stance = Stance.standing(0, 0, 0);
+    private static int moduleHits;
+    /** Its last spin, once it has ended it in the ruins; where its claw lies (from the middle), and which way. */
+    private static ColossusStrike finale;
+    private static Vec3 manipulator;
+    private static float manipulatorYaw;
+    /** Ticks since it burst against the edge of the arena and was flung (the smoke there), or below 0; and where. */
+    private static int fallen = -1;
+    private static Vec3 impact;
+    /** Ticks since the dust of its landing began to settle over the flattened city (the fog thinning), or below 0. */
+    private static int cleared = -1;
+    /** How much further the fog lets one see once the city is flattened (blocks). */
+    private static final float CLEARER = 80;
+    /** When its cooling module was last hit (in {@link #ticks}): it is drawn in at once, and comes out again. */
+    private static int moduleHitAt = -1000;
+    /** How far ahead the way the disc goes is shown (ticks), and between two points of it. */
+    private static final int PATH_AHEAD = 70, PATH_STEP = 2;
 
     private ColossusFightView() {}
 
@@ -128,7 +167,37 @@ public final class ColossusFightView {
         if (payload.state() == DescentPayloads.Fight.TIME) {
             return;
         }
-        if (payload.state() == DescentPayloads.Fight.OVER) {
+        if (payload.state() == DescentPayloads.Fight.MODULE) {
+            moduleHits = payload.left();
+            moduleHitAt = ticks;
+            // Hit once, it is done cooling: the module goes in and the lid shuts over it (as on the server).
+            for (Running running : strikes) {
+                if (running.strike.kind() == Kind.SPIN && !running.strike.doomed()) {
+                    running.time = Math.max(running.time, ColossusStrike.MODULE_IN);
+                }
+            }
+            LocalPlayer player = Minecraft.getInstance().player;
+            if (player != null) {
+                shake = Math.max(shake, moduleHits >= 3 ? 1.2f : 0.5f);
+            }
+            return;
+        }
+        if (payload.state() == DescentPayloads.Fight.DONE) {
+            state = DescentPayloads.Fight.DONE;
+            return;
+        }
+        if (payload.state() == DescentPayloads.Fight.SECOND) {
+            second = true;
+            stance = Stance.standing(ColossusRise.LANDING.x, ColossusRise.LANDING.z, ColossusRise.yaw(ColossusRise.LENGTH));
+            left[0] = left[1] = null;
+            if (cleared < 0) {
+                cleared = 1000;  // straight here (the command): the dust long gone
+            }
+        } else if (payload.state() == DescentPayloads.Fight.RISE) {
+            // Its limbs are home by now (see WITHDRAW): it stands as it was built.
+            left[0] = left[1] = null;
+            RiseScene.begin();
+        } else if (payload.state() == DescentPayloads.Fight.OVER) {
             leaveLimbs();
             sound(new Vec3(0, 14, DepthsShape.LAIR_Z + 20), SoundEvents.BEACON_DEACTIVATE, 6, 0.5f);
         } else {
@@ -150,7 +219,14 @@ public final class ColossusFightView {
 
     /** The player is down: the colossus draws back its limbs, and watches. */
     static void lost() {
-        if (state == DescentPayloads.Fight.ON) {
+        if (state == DescentPayloads.Fight.SECOND) {
+            // It stands where it was, done with them.
+            ColossusStrike.Body body = body(1);
+            stance = Stance.standing(body.at().x, body.at().z, body.yaw());
+            strikes.clear();
+            state = LOST;
+            since = 0;
+        } else if (state == DescentPayloads.Fight.ON) {
             leaveLimbs();
             strikes.clear();
             state = LOST;
@@ -159,7 +235,11 @@ public final class ColossusFightView {
     }
 
     public static void strike(ColossusStrike strike) {
-        if (state != DescentPayloads.Fight.ON) {
+        if (state != DescentPayloads.Fight.ON && state != DescentPayloads.Fight.SECOND) {
+            return;
+        }
+        if (strike.stance().out()) {
+            begin(strike);
             return;
         }
         if (!strike.kind().limbed()) {
@@ -195,6 +275,15 @@ public final class ColossusFightView {
         standIn = real = null;
         lean = leanBefore = 0;
         gaze = gazeBefore = Vec3.ZERO;
+        second = false;
+        stance = Stance.standing(0, 0, 0);
+        moduleHits = 0;
+        moduleHitAt = -1000;
+        finale = null;
+        manipulator = null;
+        fallen = -1;
+        impact = null;
+        cleared = -1;
     }
 
     /** Whether the fight is on, or has been survived. */
@@ -204,6 +293,11 @@ public final class ColossusFightView {
 
     static boolean over() {
         return state == DescentPayloads.Fight.OVER;
+    }
+
+    /** Whether the colossus is coming out of its cave, or has come out (when {@link #since} is past ColossusRise#LENGTH). */
+    static boolean rising() {
+        return state == DescentPayloads.Fight.RISE;
     }
 
     /** The ticks since it began, or since it was over. */
@@ -234,8 +328,28 @@ public final class ColossusFightView {
         gaze = gaze.lerp(watching() ? at : Vec3.ZERO, 0.2);
     }
 
+    /** Whether the colossus is about: rising, fought, or its fight just lost or survived (no far-off grinding then). */
+    public static boolean about() {
+        return state != 0 && state != DescentPayloads.Fight.DONE;
+    }
+
     static boolean fighting() {
-        return state == DescentPayloads.Fight.ON || state == LOST;
+        return state == DescentPayloads.Fight.ON || state == LOST || state == DescentPayloads.Fight.SECOND;
+    }
+
+    /** How much further than usual the fog lets one see: more, once the city round where it landed is flattened. */
+    static float clearer(float partial) {
+        return cleared < 0 ? 0 : CLEARER * (float) smooth((cleared + partial) / 120);
+    }
+
+    /** Whether the fight is in the second phase's arena, round where it landed in the ruins. */
+    static boolean outside() {
+        return second || rising() && since >= ColossusRise.LANDS;
+    }
+
+    /** Whether the second phase has been won: it lies in the ruins, and the arena round where it landed is open. */
+    static boolean won() {
+        return finale != null || state == DescentPayloads.Fight.DONE;
     }
 
     // ---- Going on ----
@@ -256,6 +370,15 @@ public final class ColossusFightView {
         if (on()) {
             timeLeft = Math.max(0, timeLeft - 1);
         }
+        if (rising()) {
+            RiseScene.tick(minecraft.level, player, since);
+            if (since == ColossusRise.DUST_THINS) {
+                cleared = 0;
+            }
+        }
+        if (cleared >= 0 && cleared < 1000) {
+            cleared++;
+        }
         follow(player);
         ColossusHud.tick(player, since);
         shakeBefore = shake;
@@ -269,7 +392,17 @@ public final class ColossusFightView {
             }
             if (running.time >= running.strike.ends(running.caught)) {
                 it.remove();
+                if (running.strike.kind().body()) {
+                    stance = running.strike.endStance();
+                    if (running.strike.doomed()) {
+                        finale = running.strike;
+                    }
+                }
             }
+        }
+        if (fallen >= 0) {
+            fallen++;
+            smoulder(minecraft.level);
         }
         findColossus(minecraft.level);
     }
@@ -297,18 +430,7 @@ public final class ColossusFightView {
                     burst(level, foot, 90, 0.5);
                     shake(player, foot, 1.3f);
                 } else if (time > lands && time <= strike.struck()) {
-                    double along = strike.rowsAt(time);
-                    for (ColossusStrike.Row row : running.rows) {
-                        if (along > row.length()) {
-                            continue;
-                        }
-                        Vec3 at = row.at(along);
-                        burst(level, at, 5, 0.22);
-                        if (time % 3 == 0) {
-                            sound(at, SoundEvents.DEEPSLATE_BREAK, 2, 0.5f);
-                        }
-                        shake(player, at, 0.3f);
-                    }
+                    rows(level, player, running, time);
                 }
             }
             case SWEEP, SWAT, REAP -> {
@@ -320,7 +442,8 @@ public final class ColossusFightView {
                     burst(level, foot, 14, 0.25);
                     if (strike.kind().lies()) {
                         // All along the leg.
-                        Vec3 mouth = new Vec3(foot.x * 0.4, 0, DepthsShape.MOUTH_Z + 6);
+                        Vec3 mouth = strike.stance().out() ? strike.stance().at().lerp(foot.multiply(1, 0, 1), 0.2)
+                                : new Vec3(foot.x * 0.4, 0, DepthsShape.MOUTH_Z + 6);
                         for (double on = 0; on < 1; on += 0.2) {
                             burst(level, mouth.lerp(foot.multiply(1, 0, 1), on), 6, 0.2);
                         }
@@ -331,6 +454,7 @@ public final class ColossusFightView {
                     }
                 }
             }
+            case SLAM, TURN, SPIN, JUMP -> happenWhole(level, player, running);
             case DEBRIS -> {
                 for (ColossusStrike.Rock rock : running.rocks) {
                     if (time == rock.risesAt() + 1) {
@@ -338,7 +462,7 @@ public final class ColossusFightView {
                         burst(level, rock.ground().add(0, 1.5, 0), 20, 0.25);
                     }
                     if (time < rock.leaves()) {
-                        magnetic(level, rock.at(time));
+                        magnetic(level, rock.at(time), strike.eye());
                     }
                     if (time == rock.leaves()) {
                         sound(rock.start(), SoundEvents.WITHER_SHOOT, 3, 0.5f);
@@ -352,10 +476,26 @@ public final class ColossusFightView {
         }
     }
 
+    /** The earth breaking out along the rows. */
+    private static void rows(ClientLevel level, LocalPlayer player, Running running, int time) {
+        double along = running.strike.rowsAt(time);
+        for (ColossusStrike.Row row : running.rows) {
+            if (along > row.length()) {
+                continue;
+            }
+            Vec3 at = row.at(along);
+            burst(level, at, 5, 0.22);
+            if (time % 3 == 0) {
+                sound(at, SoundEvents.DEEPSLATE_BREAK, 2, 0.5f);
+            }
+            shake(player, at, 0.3f);
+        }
+    }
+
     /** Sparks drawn in around a rock that hangs in the air, and from the cave toward it. */
-    private static void magnetic(ClientLevel level, Vec3 rock) {
+    private static void magnetic(ClientLevel level, Vec3 rock, Vec3 from) {
         Vec3 middle = Vec3.atBottomCenterOf(DepthsView.middle()), at = middle.add(rock).add(0, 1, 0);
-        Vec3 eye = middle.add(0, 14, DepthsShape.MOUTH_Z - 2);
+        Vec3 eye = middle.add(from);
         for (int i = 0; i < 3; i++) {
             double angle = level.random.nextDouble() * Math.PI * 2, x = Math.cos(angle) * 2.6, y = level.random.nextDouble() * 4 - 2, z = Math.sin(angle) * 2.6;
             level.addParticle(ParticleTypes.ELECTRIC_SPARK, true, at.x + x, at.y + y, at.z + z, -x * 0.6, -y * 0.6, -z * 0.6);
@@ -402,7 +542,7 @@ public final class ColossusFightView {
         }
     }
 
-    private static void sound(Vec3 at, SoundEvent sound, float volume, float pitch) {
+    static void sound(Vec3 at, SoundEvent sound, float volume, float pitch) {
         ClientLevel level = Minecraft.getInstance().level;
         BlockPos middle = DepthsView.middle();
         if (level != null && middle != null) {
@@ -411,7 +551,7 @@ public final class ColossusFightView {
         }
     }
 
-    private static void burst(ClientLevel level, Vec3 at, int count, double speed) {
+    static void burst(ClientLevel level, Vec3 at, int count, double speed) {
         Vec3 from = Vec3.atBottomCenterOf(DepthsView.middle()).add(at);
         for (int i = 0; i < count; i++) {
             double angle = level.random.nextDouble() * Math.PI * 2, out = level.random.nextDouble() * 3, fast = speed * (0.3 + level.random.nextDouble());
@@ -442,6 +582,9 @@ public final class ColossusFightView {
 
     /** Where a limb's foot is, in the arena; null when it is at rest. */
     private static Vec3 foot(int limb, float partial) {
+        if (second) {
+            return secondFoot(limb, partial);
+        }
         if (state == DescentPayloads.Fight.OVER || state == LOST) {
             return left[limb] == null || since > WITHDRAW ? null
                     : left[limb].lerp(ColossusStrike.rest(limb), smooth((since - 1 + partial) / WITHDRAW));
@@ -453,6 +596,16 @@ public final class ColossusFightView {
 
     /** The way its sole or its palm faces, in the arena. */
     private static Vec3 palm(int limb, float partial) {
+        if (second) {
+            Running running = running(limb), whole = whole();
+            if (running != null && !running.strike.home(running.time(partial), running.caught)) {
+                return running.strike.palm(running.time(partial), running.fromPalm, running.caught);
+            }
+            if (whole != null) {
+                return whole.strike.bodyPalm(limb, whole.time(partial));
+            }
+            return finale != null ? finale.bodyPalm(limb, finale.wreckedAt()) : DOWN;
+        }
         if (state == DescentPayloads.Fight.OVER || state == LOST) {
             Vec3 way = leftPalm[limb].lerp(DOWN, smooth((since - 1 + partial) / WITHDRAW));
             return way.lengthSqr() < 1e-4 ? DOWN : way.normalize();
@@ -463,6 +616,16 @@ public final class ColossusFightView {
 
     /** How far the leg lies along the ground. */
     private static double laid(int limb, float partial) {
+        if (second) {
+            Running running = running(limb), whole = whole();
+            if (running != null && !running.strike.home(running.time(partial), running.caught)) {
+                return running.strike.laid(running.time(partial));
+            }
+            if (whole != null) {
+                return whole.strike.bodyLaid(whole.time(partial));
+            }
+            return finale != null ? 1 : 0;
+        }
         if (state == DescentPayloads.Fight.OVER || state == LOST) {
             return leftLaid[limb] * (1 - smooth((since - 1 + partial) / WITHDRAW));
         }
@@ -492,14 +655,32 @@ public final class ColossusFightView {
         return (float) (shut - 0.6 * wide);
     }
 
-    /** Poses the model for a colossus (RelicColossusModel#setupAnim): only the one of this arena, in its lair, moves. */
+    /** Poses the model for a colossus (RelicColossusModel#setupAnim): only the one of this arena moves, in its lair or coming out of it. */
     public static void pose(RelicColossusModel model, RelicColossus colossus) {
         Minecraft minecraft = Minecraft.getInstance();
         BlockPos middle = DepthsView.middle();
         Vec3 lair = middle == null ? null : Vec3.atBottomCenterOf(middle).add(0, 0, DepthsShape.LAIR_Z);
-        boolean here = lair != null && minecraft.level != null && colossus.position().distanceToSqr(lair) < 9;
-        // In its cave nothing is seen of the legs it has drawn in, unless one goes in there to look.
-        model.hideLegs(here && minecraft.gameRenderer.getMainCamera().getPosition().z - middle.getZ() > LEGS_SEEN_Z);
+        if (middle != null && second && (colossus == real || colossus == standIn)) {
+            model.hideLegs(false);
+            model.hideBody(false);
+            poseSecond(model, minecraft, middle);
+            return;
+        }
+        // Nothing left over from the second phase of another fight: the back legs as built, the vent shut.
+        model.resetFeet();
+        model.openVent(0);
+        model.setModule(0, 0, 0, false);
+        model.setLost(false);
+        boolean rising = middle != null && rising() && (colossus == real || colossus == standIn);
+        boolean here = lair != null && minecraft.level != null && colossus.position().distanceToSqr(lair) < 9 && !rising;
+        // In its cave nothing is seen of it but its eye and what it reaches out with, unless one goes in there to look.
+        boolean outside = here && minecraft.gameRenderer.getMainCamera().getPosition().z - middle.getZ() > LEGS_SEEN_Z;
+        model.hideLegs(outside);
+        model.hideBody(outside);
+        if (rising) {
+            poseRising(model, minecraft, middle);
+            return;
+        }
         if (state == 0 || !here) {
             model.setLean(0);
             model.setLids(1);
@@ -522,13 +703,68 @@ public final class ColossusFightView {
                 BlockPos.containing(lair.x + point.x / 16, lair.y - point.y / 16, lair.z - point.z / 16)));
     }
 
+    /** Coming out of its cave (ColossusRise): its front feet where they step, its eye on the player. */
+    private static void poseRising(RelicColossusModel model, Minecraft minecraft, BlockPos middle) {
+        float partial = minecraft.getTimer().getGameTimeDeltaPartialTick(false);
+        double t = since(partial);
+        Vec3 body = ColossusRise.body(t), arena = Vec3.atBottomCenterOf(middle);
+        // Its own frame, as it turns round in the air.
+        Stance now = Stance.standing(body.x, body.z, ColossusRise.yaw(t));
+        model.setLean(0);
+        model.setLids(1);
+        LocalPlayer player = minecraft.player;
+        model.lookAt(player == null ? null : inModel(now.local(player.getEyePosition(partial).subtract(arena)).subtract(0, body.y, 0)));
+        for (int limb = 0; limb < 2; limb++) {
+            model.setFoot(limb, inModel(now.local(ColossusRise.foot(limb, t)).subtract(0, body.y, 0)), inModel(DOWN).normalize(), 0, 0);
+        }
+        ClientLevel level = minecraft.level;
+        model.setLighting(point -> {
+            Vec3 at = arena.add(now.world(point.x / 16, Math.max(body.y, 0) - point.y / 16, -point.z / 16));
+            return LevelRenderer.getLightColor(level, BlockPos.containing(at));
+        });
+    }
+
+    /**
+     * Where this fight's colossus is drawn, if not where it is: while it comes out of its cave it is wherever it has
+     * got to (the server moves it to the middle only once it is all over). Null for anything else.
+     */
+    public static Vec3 drawnAt(RelicColossus colossus, float partial) {
+        BlockPos middle = DepthsView.middle();
+        if (middle == null || colossus != real && colossus != standIn) {
+            return null;
+        }
+        if (second) {
+            // Turned as it is, as well.
+            turn(colossus, (float) body(partial).yaw() * Mth.RAD_TO_DEG);
+            return Vec3.atBottomCenterOf(middle).add(body(partial).at());
+        }
+        if (rising()) {
+            turn(colossus, (float) ColossusRise.yaw(since(partial)) * Mth.RAD_TO_DEG);
+            return Vec3.atBottomCenterOf(middle).add(ColossusRise.body(since(partial)));
+        }
+        return null;
+    }
+
+    private static void turn(RelicColossus colossus, float yaw) {
+        colossus.yBodyRot = colossus.yBodyRotO = colossus.yHeadRot = colossus.yHeadRotO = yaw;
+        colossus.setYRot(yaw);
+        colossus.yRotO = yaw;
+    }
+
     /** From blocks away from the colossus, which looks toward +z, to a point of its model. */
     private static Vector3f inModel(Vec3 at) {
         return new Vector3f((float) (at.x * 16), (float) (-at.y * 16), (float) (-at.z * 16));
     }
 
-    /** How far open its eye is: it narrows once it has been outlasted. */
+    /** How far open its eye is: it narrows once it has been outlasted (and opens wide again as it comes out). */
     static float eyeOpen(float partial) {
+        if (rising()) {
+            return Mth.lerp((float) smooth((since + partial) / 30), DROOPING, 1);
+        }
+        if (second) {
+            // Dim and guttering, once it lies in the ruins.
+            return finale != null ? 0.25f + 0.1f * Mth.sin((ticks + partial) * 0.7f) : 1;
+        }
         return state == DescentPayloads.Fight.OVER ? Mth.lerp((float) smooth((since + partial) / WITHDRAW), 1, DROOPING) : 1;
     }
 
@@ -543,8 +779,12 @@ public final class ColossusFightView {
 
     /** Sees to it that the limbs are drawn even when their box is out of sight, and the colossus when it is not there. */
     private static void findColossus(ClientLevel level) {
-        Vec3 lair = Vec3.atBottomCenterOf(DepthsView.middle()).add(0, 0, DepthsShape.LAIR_Z);
-        real = level.getEntitiesOfClass(RelicColossus.class, AABB.ofSize(lair, 4, 4, 4)).stream().findFirst().orElse(null);
+        Vec3 middle = Vec3.atBottomCenterOf(DepthsView.middle()), lair = middle.add(0, 0, DepthsShape.LAIR_Z);
+        // In its lair; or, once it has come out, where it is now (as far as where it is flung at the end).
+        Vec3 near = second ? middle.add(stance.at()) : lair;
+        real = level.getEntitiesOfClass(RelicColossus.class, new AABB(lair.add(-DepthsShape.SECOND_BOUND - 30, -8, -FIND),
+                        middle.add(DepthsShape.SECOND_BOUND + 30, 60, DepthsShape.THROWN_Z + 30)))
+                .stream().min(java.util.Comparator.comparingDouble(colossus -> colossus.position().distanceToSqr(near))).orElse(null);
         if (real != null) {
             real.noCulling = true;
             real.setHidden(false);  // the server may be too far from it to say so
@@ -554,6 +794,463 @@ public final class ColossusFightView {
             standIn.setYBodyRot(0);
             standIn.setYHeadRot(0);
             standIn.yBodyRotO = standIn.yHeadRotO = 0;
+        }
+    }
+
+
+    // ---- The second phase ----
+
+    /** A strike of the colossus out on the plaza. */
+    private static void begin(ColossusStrike strike) {
+        stance = strike.stance();
+        Kind kind = strike.kind();
+        Vec3 centre = strike.stance().at().add(0, BALL, 0);
+        if (!kind.limbed()) {
+            strikes.add(new Running(strike, Vec3.ZERO, DOWN));
+            switch (kind) {
+                case DEBRIS -> sound(strike.eye(), SoundEvents.BEACON_POWER_SELECT, 6, 0.5f);
+                case SLAM -> {
+                    sound(centre, SoundEvents.PISTON_EXTEND, 6, 0.35f);
+                    sound(centre, SoundEvents.IRON_GOLEM_REPAIR, 5, 0.4f);
+                }
+                case TURN -> sound(centre, SoundEvents.PISTON_EXTEND, 4, 0.4f);
+                case JUMP -> sound(centre, SoundEvents.PISTON_CONTRACT, 6, 0.4f);
+                case SPIN -> sound(centre, SoundEvents.BEACON_ACTIVATE, 6, 0.5f);
+                default -> { }
+            }
+            return;
+        }
+        Vec3 from = foot(strike.limb(), 1), palm = palm(strike.limb(), 1);
+        strikes.removeIf(running -> running.strike.kind().limbed() && running.strike.limb() == strike.limb() && !running.strike.kind().lasting());
+        strikes.add(new Running(strike, from == null ? stance.foot(strike.limb()) : from, palm));
+        sound(from == null ? stance.foot(strike.limb()) : from, SoundEvents.PISTON_EXTEND, 5, 0.5f);
+        sound(centre, SoundEvents.IRON_GOLEM_REPAIR, 4, 0.5f);
+    }
+
+    /** What the whole of it does, as it is seen and heard. */
+    private static void happenWhole(ClientLevel level, LocalPlayer player, Running running) {
+        ColossusStrike strike = running.strike;
+        int t = running.time;
+        ColossusStrike.Body body = strike.body(t);
+        Vec3 at = body.at().multiply(1, 0, 1), centre = body.at().add(0, BALL, 0);
+        switch (strike.kind()) {
+            case SLAM -> {
+                if (t == strike.lands()) {
+                    sound(at, SoundEvents.GENERIC_EXPLODE.value(), 7, 0.5f);
+                    sound(at, SoundEvents.MACE_SMASH_GROUND_HEAVY, 8, 0.45f);
+                    sound(at, SoundEvents.ANVIL_LAND, 4, 0.4f);
+                    ring(level, at, ColossusStrike.SLAM_RADIUS * 0.7, 60, 0.4);
+                    burst(level, at, 120, 0.7);
+                    shake(player, at, 2.2f);
+                } else if (t > strike.lands() && t <= strike.struck()) {
+                    rows(level, player, running, t);
+                }
+            }
+            case TURN -> {
+                for (int leg = 0; leg < 4; leg++) {
+                    // As each pair of feet comes down.
+                    if (t == ((leg == 0 || leg == 3) ? strike.lands() / 2 : strike.lands() - 2)) {
+                        Vec3 foot = strike.bodyFoot(leg, t);
+                        sound(foot, SoundEvents.MACE_SMASH_GROUND_HEAVY, 3, 0.55f);
+                        burst(level, foot, 25, 0.3);
+                        shake(player, foot, 0.4f);
+                    }
+                }
+            }
+            case SPIN -> happenSpin(level, player, strike, t, body, at, centre);
+            case JUMP -> {
+                if (t == ColossusStrike.JUMP_CROUCH) {
+                    sound(at, SoundEvents.GENERIC_EXPLODE.value(), 5, 0.6f);
+                    for (int leg = 0; leg < 4; leg++) {
+                        burst(level, strike.stance().foot(leg), 40, 0.45);
+                    }
+                    shake(player, at, 0.9f);
+                }
+                if (t == strike.lands()) {
+                    sound(at, SoundEvents.GENERIC_EXPLODE.value(), 8, 0.45f);
+                    sound(at, SoundEvents.MACE_SMASH_GROUND_HEAVY, 8, 0.4f);
+                    for (int leg = 0; leg < 4; leg++) {
+                        burst(level, strike.bodyFoot(leg, t), 60, 0.5);
+                    }
+                    ring(level, at, ColossusStrike.JUMP_RADIUS * 0.8, 70, 0.45);
+                    shake(player, at, 2.4f);
+                }
+            }
+            default -> { }
+        }
+    }
+
+    private static void happenSpin(ClientLevel level, LocalPlayer player, ColossusStrike strike, int t, ColossusStrike.Body body, Vec3 at, Vec3 centre) {
+        Vec3 middle = Vec3.atBottomCenterOf(DepthsView.middle());
+        double heat = strike.heat(t);
+        int bursts = strike.doomed() ? strike.burstsAt() : -1;
+        boolean whirling = t > ColossusStrike.FOLD - 4 && t < (strike.doomed() ? bursts : ColossusStrike.SPUN + 10);
+        if (t == ColossusStrike.FOLD) {
+            sound(at, SoundEvents.MACE_SMASH_GROUND_HEAVY, 6, 0.4f);
+            burst(level, at, 70, 0.5);
+            shake(player, at, 1.2f);
+        }
+        if (whirling) {
+            if (t % 5 == 0) {
+                sound(at, SoundEvents.PLAYER_ATTACK_SWEEP, 5, 0.45f + (float) heat * 0.2f);
+            }
+            // Grinding over the ground at its edge, hotter and hotter.
+            for (int i = 0; i < 6; i++) {
+                double angle = level.random.nextDouble() * Math.PI * 2;
+                Vec3 edge = middle.add(at).add(Math.sin(angle) * ColossusStrike.DISC, 0.3, Math.cos(angle) * ColossusStrike.DISC);
+                level.addParticle(i % 2 == 0 ? new BlockParticleOption(ParticleTypes.BLOCK, Blocks.STONE_BRICKS.defaultBlockState())
+                        : ParticleTypes.ELECTRIC_SPARK, true, edge.x, edge.y, edge.z, Math.cos(angle) * 0.3, 0.15, -Math.sin(angle) * 0.3);
+                if (level.random.nextDouble() < heat) {
+                    level.addParticle(level.random.nextDouble() < 0.2 ? ParticleTypes.LAVA : ParticleTypes.FLAME, true,
+                            edge.x, edge.y + 0.6, edge.z, Math.cos(angle) * 0.1, 0.05, -Math.sin(angle) * 0.1);
+                }
+            }
+            shake(player, at, 0.25f);
+        }
+        if (t == ColossusStrike.HEATS) {
+            sound(centre, SoundEvents.FURNACE_FIRE_CRACKLE, 6, 0.5f);
+        }
+        if (strike.doomed() && t == ColossusStrike.DOOM_TURNS) {
+            // Nothing to cool it: it will not stop.
+            sound(centre, SoundEvents.WARDEN_SONIC_CHARGE, 8, 0.5f);
+            sound(centre, ModSounds.COLOSSUS_ROAR.get(), 8, 1.25f);
+        }
+        // Its wreckage coming loose off its limbs, pulled into the disc; and, standing, back onto them.
+        if (t == ColossusStrike.SHEDS - 8) {
+            sound(centre, SoundEvents.CHAIN_BREAK, 6, 0.45f);
+            sound(centre, SoundEvents.IRON_GOLEM_DAMAGE, 5, 0.5f);
+        }
+        if (!strike.doomed() && t == ColossusStrike.STILL - 4) {
+            // The disc sags, overheated, toward the module.
+            sound(centre, SoundEvents.ANVIL_LAND, 6, 0.35f);
+            sound(centre, SoundEvents.CHAIN_BREAK, 5, 0.6f);
+        }
+        if (t == ColossusStrike.SQUARED - 3) {
+            sound(centre, SoundEvents.ANVIL_PLACE, 6, 0.45f);
+            sound(centre, SoundEvents.BEACON_POWER_SELECT, 6, 0.6f);
+        }
+        if (!strike.doomed() && t == ColossusStrike.LEGS_UNDER + 4) {
+            sound(centre, SoundEvents.CHAIN_PLACE, 6, 0.45f);
+            sound(centre, SoundEvents.ARMOR_EQUIP_NETHERITE.value(), 6, 0.5f);
+        }
+        if (!strike.doomed()) {
+            if (t == ColossusStrike.SPUN) {
+                sound(centre, SoundEvents.BEACON_DEACTIVATE, 7, 0.5f);
+            }
+            if (t == ColossusStrike.STILL) {
+                sound(centre, SoundEvents.ANVIL_LAND, 5, 0.4f);
+                sound(centre, SoundEvents.FIRE_EXTINGUISH, 6, 0.5f);
+            }
+            if (t == ColossusStrike.MODULE_OPENS) {
+                sound(centre, SoundEvents.IRON_TRAPDOOR_OPEN, 6, 0.4f);
+            }
+            if (t == ColossusStrike.MODULE_OPENS + 8) {
+                sound(centre, SoundEvents.PISTON_EXTEND, 5, 0.5f);
+            }
+            if (t == ColossusStrike.MODULE_IN) {
+                sound(centre, SoundEvents.PISTON_CONTRACT, 5, 0.5f);
+            }
+            if (t == ColossusStrike.MODULE_SHUT - 4) {
+                sound(centre, SoundEvents.IRON_TRAPDOOR_CLOSE, 6, 0.4f);
+            }
+        }
+        if (strike.moduleOut(t) > 0.3) {
+            // Steam out of the open vent; from a broken module, smoke.
+            double back = strike.backAngle(t);
+            Vec3 vent = middle.add(strike.modulePoint(t));
+            level.addParticle(moduleHits >= 3 || strike.doomed() ? ParticleTypes.LARGE_SMOKE : ParticleTypes.CLOUD, true,
+                    vent.x, vent.y + 0.5, vent.z, Math.sin(back) * 0.15, 0.12, Math.cos(back) * 0.15);
+        }
+        if (!strike.doomed()) {
+            return;
+        }
+        if (t > ColossusStrike.DOOM_TURNS && t < bursts && t % 4 == 0) {
+            sound(centre, SoundEvents.FIRE_AMBIENT, 6, 0.6f);
+            Vec3 c = middle.add(centre);
+            level.addParticle(ParticleTypes.LAVA, true, c.x, c.y, c.z, 0, 0, 0);
+            level.addParticle(ParticleTypes.LARGE_SMOKE, true, c.x + level.random.nextGaussian() * 4, c.y + 3, c.z + level.random.nextGaussian() * 4,
+                    0, 0.15, 0);
+        }
+        if (t == bursts) {
+            sound(centre, SoundEvents.GENERIC_EXPLODE.value(), 10, 0.5f);
+            sound(centre, SoundEvents.GENERIC_EXPLODE.value(), 10, 0.7f);
+            sound(centre, SoundEvents.ANVIL_DESTROY, 6, 0.5f);
+            Vec3 c = middle.add(centre);
+            for (int i = 0; i < 6; i++) {
+                level.addParticle(ParticleTypes.EXPLOSION_EMITTER, true, c.x + level.random.nextGaussian() * 3, c.y + level.random.nextGaussian() * 2,
+                        c.z + level.random.nextGaussian() * 3, 0, 0, 0);
+            }
+            burst(level, at, 160, 0.9);
+            shake(player, at, 2.6f);
+            // One of its magnetic manipulators knocked loose against the edge, left lying there.
+            Random random = new Random(strike.seed());
+            Vec3 edge = strike.stoppedAt();
+            manipulator = edge.add((random.nextDouble() - 0.5) * 10, 0, ColossusStrike.DISC - 4 - random.nextDouble() * 4);
+            manipulatorYaw = random.nextFloat() * 360;
+            impact = edge.add(0, 0, ColossusStrike.DISC);
+            fallen = 0;
+        }
+        if (t == strike.flungAt()) {
+            // Far off in the fog, heard more than seen.
+            sound(at, SoundEvents.GENERIC_EXPLODE.value(), 16, 0.35f);
+            sound(at, SoundEvents.MACE_SMASH_GROUND_HEAVY, 16, 0.3f);
+            shake(player, at, 1);
+        }
+    }
+
+    /** The smoke round where it fell, out over the ruins it flattens, and thinning; then the fire smouldering in it. */
+    private static void smoulder(ClientLevel level) {
+        Vec3 middle = Vec3.atBottomCenterOf(DepthsView.middle()), fell = middle.add(impact == null ? Vec3.ZERO : impact);
+        if (fallen < 140) {
+            int count = fallen < 60 ? 30 : 12;
+            for (int i = 0; i < count; i++) {
+                double angle = level.random.nextDouble() * Math.PI * 2, out = 6 + level.random.nextDouble() * Math.min(24, 8 + fallen * 0.8);
+                level.addParticle(i % 3 == 0 ? ParticleTypes.CAMPFIRE_SIGNAL_SMOKE : ParticleTypes.CAMPFIRE_COSY_SMOKE, true,
+                        fell.x + Math.sin(angle) * out, fell.y + level.random.nextDouble() * 3, fell.z + Math.cos(angle) * out,
+                        Math.sin(angle) * 0.08, 0.04 + level.random.nextDouble() * 0.05, Math.cos(angle) * 0.08);
+            }
+        }
+        if (fallen % 4 == 0) {
+            ColossusStrike.Body body = body(1);
+            Vec3 c = middle.add(body.at()).add(0, BALL, 0);
+            level.addParticle(ParticleTypes.LARGE_SMOKE, true, c.x + level.random.nextGaussian() * 3, c.y + 4, c.z + level.random.nextGaussian() * 3,
+                    0, 0.1, 0);
+            if (level.random.nextInt(3) == 0) {
+                level.addParticle(ParticleTypes.ELECTRIC_SPARK, true, c.x + level.random.nextGaussian() * 5, c.y, c.z + level.random.nextGaussian() * 5,
+                        0, 0.2, 0);
+            }
+        }
+        if (manipulator != null && fallen % 9 == 0) {
+            Vec3 m = middle.add(manipulator);
+            level.addParticle(ParticleTypes.ELECTRIC_SPARK, true, m.x + level.random.nextGaussian(), m.y + 1, m.z + level.random.nextGaussian(), 0, 0.15, 0);
+        }
+    }
+
+    /** Dust kicked up all round a circle on the ground. */
+    private static void ring(ClientLevel level, Vec3 at, double radius, int count, double speed) {
+        Vec3 from = Vec3.atBottomCenterOf(DepthsView.middle()).add(at);
+        for (int i = 0; i < count; i++) {
+            double angle = (i + level.random.nextDouble()) / count * Math.PI * 2;
+            double x = from.x + Math.sin(angle) * radius, z = from.z + Math.cos(angle) * radius;
+            level.addParticle(i % 4 == 0 ? ParticleTypes.CAMPFIRE_COSY_SMOKE : new BlockParticleOption(ParticleTypes.BLOCK, Blocks.STONE_BRICKS.defaultBlockState()),
+                    x, from.y + 0.2, z, Math.sin(angle) * speed * (i % 4 == 0 ? 0.2 : 1), i % 4 == 0 ? 0.03 : speed * 0.8, Math.cos(angle) * speed * (i % 4 == 0 ? 0.2 : 1));
+        }
+    }
+
+    /** What the whole of it is doing, if anything. */
+    private static Running whole() {
+        for (Running running : strikes) {
+            if (running.strike.kind().body()) {
+                return running;
+            }
+        }
+        return null;
+    }
+
+    /** Where its middle is and how it is turned (see ColossusStrike#body). */
+    private static ColossusStrike.Body body(float partial) {
+        Running whole = whole();
+        if (whole != null) {
+            return whole.strike.body(whole.time(partial));
+        }
+        if (finale != null) {
+            return finale.body(finale.wreckedAt());
+        }
+        return new ColossusStrike.Body(stance.at(), stance.yaw());
+    }
+
+    private static Vec3 secondFoot(int limb, float partial) {
+        Running running = running(limb), whole = whole();
+        if (running != null && !running.strike.home(running.time(partial), running.caught)) {
+            return running.strike.foot(running.time(partial), running.from, running.caught);
+        }
+        if (whole != null) {
+            return whole.strike.bodyFoot(limb, whole.time(partial));
+        }
+        return finale != null ? finale.bodyFoot(limb, finale.wreckedAt()) : stance.foot(limb);
+    }
+
+    /** On the plaza: each foot where it is, the ball where it is, the eye on the player. */
+    private static void poseSecond(RelicColossusModel model, Minecraft minecraft, BlockPos middle) {
+        float partial = minecraft.getTimer().getGameTimeDeltaPartialTick(false);
+        ColossusStrike.Body body = body(partial);
+        Stance now = Stance.standing(body.at().x, body.at().z, body.yaw());
+        double raised = body.at().y;
+        Vec3 arena = Vec3.atBottomCenterOf(middle);
+        model.setLean(0);
+        model.setLids(eyeOpen(partial));
+        LocalPlayer player = minecraft.player;
+        model.lookAt(player == null || finale != null ? null : inModel(now.local(player.getEyePosition(partial).subtract(arena)).subtract(0, raised, 0)));
+        // Laid out in a disc as it is flung, its limbs stay so, not down on the ground far below.
+        Running doing = whole();
+        boolean flying = doing != null && doing.strike.kind() == Kind.SPIN && doing.strike.doomed() && doing.time(partial) > doing.strike.burstsAt();
+        model.setGround((float) ((flying ? -ColossusStrike.LOW : raised) * 16));
+        for (int limb = 0; limb < 4; limb++) {
+            Vec3 foot = foot(limb, partial), palm = palm(limb, partial);
+            Vec3 way = now.local(now.at().add(palm.x, palm.y, palm.z));
+            model.setFoot(limb, inModel(now.local(foot).subtract(0, raised, 0)), inModel(way).normalize(), grip(limb, partial), (float) laid(limb, partial));
+        }
+        Running whole = whole();
+        double t = whole == null ? 0 : whole.time(partial);
+        double vent = whole != null ? whole.strike.moduleOut(t) : finale != null ? 1 : 0;
+        model.openVent((float) Math.min(1, vent / RelicColossusModel.LID_PART));
+        ColossusStrike spin = whole != null && whole.strike.kind() == Kind.SPIN ? whole.strike : finale;
+        if (spin != null) {
+            // Its wreckage in the disc, its limbs in the square, leaning back to cool.
+            double at = spin == finale && (whole == null || whole.strike != finale) ? finale.wreckedAt() : t;
+            model.setSpin((float) spin.shed(at), (float) spin.discTurn(at), (float) spin.droop(at));
+            model.setRecline((float) spin.recline(at));
+            for (int limb = 0; limb < 4; limb++) {
+                model.setSquare(limb, (float) spin.squared(limb, at));
+            }
+        }
+        if (whole != null && whole.strike.kind() == Kind.SPIN) {
+            model.setModule((float) moduleOut(whole.strike, t, partial), (float) (t * 0.35), jolt(partial), moduleHits >= ColossusFight.MODULE_HITS || whole.strike.doomed());
+        } else {
+            model.setModule(0, 0, 0, moduleHits >= ColossusFight.MODULE_HITS);
+        }
+        model.setLost(false);
+        ClientLevel level = minecraft.level;
+        model.setLighting(point -> {
+            Vec3 at = arena.add(now.world(point.x / 16, Math.max(0, raised - point.y / 16), -point.z / 16));
+            return LevelRenderer.getLightColor(level, BlockPos.containing(at));
+        });
+    }
+
+    /**
+     * While the colossus cools after a spin, its cooling module out: how long it still has to cool, of how long it
+     * cools (0 to 1); below 0 when it is not cooling, or the module is broken.
+     */
+    static double cooling(float partial) {
+        Running whole = whole();
+        if (whole == null || whole.strike.kind() != Kind.SPIN || moduleHits >= ColossusFight.MODULE_HITS) {
+            return -1;
+        }
+        double left = whole.strike.coolingLeft(whole.time(partial));
+        return left < 0 ? -1 : left / ColossusStrike.COOLING_TICKS;
+    }
+
+    static int moduleHits() {
+        return moduleHits;
+    }
+
+    /**
+     * How far the cooling module is out (0 to 1): as the spin has it (once hit, the spin is on past its cooling, and it
+     * goes back in: see {@link #fight}); doomed, what is left of it sunk in the open vent.
+     */
+    private static double moduleOut(ColossusStrike spin, double t, float partial) {
+        double out = spin.moduleOut(t);
+        return spin.doomed() ? Math.min(out, 0.35) : out;
+    }
+
+    /** Whether this fight's colossus has been flung over the edge of the arena, past where the fog lets it be seen; and has come down there. */
+    private static boolean flung(float partial) {
+        Running whole = whole();
+        return finale != null || whole != null && whole.strike.doomed() && whole.time(partial) > whole.strike.burstsAt();
+    }
+
+    static boolean gone(RelicColossus colossus, float partial) {
+        Running whole = whole();
+        return (colossus == real || colossus == standIn)
+                && (finale != null || whole != null && whole.strike.doomed() && whole.time(partial) > whole.strike.flungAt() - 4);
+    }
+
+    /** How hard the module shakes, just hit. */
+    private static float jolt(float partial) {
+        double since = ticks + partial - moduleHitAt;
+        return since < 0 || since > 12 ? 0 : (float) ((1 - since / 12) * Math.sin(since * 2.4));
+    }
+
+    /** The disc and how hot its edge is, the claw left lying. */
+    private static void renderSecond(Minecraft minecraft, PoseStack pose, MultiBufferSource.BufferSource buffers, RelicColossus colossus,
+                                     Vec3 middle, Vec3 camera, float partial) {
+        Running whole = whole();
+        ColossusStrike spin = whole != null && whole.strike.kind() == Kind.SPIN ? whole.strike : finale;
+        double t = whole != null && spin == whole.strike ? whole.time(partial) : spin == null ? 0 : spin.wreckedAt();
+        ColossusStrike.Body body = body(partial);
+        Vec3 centre = middle.add(body.at());
+        if (manipulator != null && minecraft.getEntityRenderDispatcher().getRenderer(colossus) instanceof RelicColossusRenderer renderer) {
+            Vec3 at = middle.add(manipulator);
+            pose.pushPose();
+            pose.translate(at.x - camera.x, at.y - camera.y, at.z - camera.z);
+            pose.mulPose(Axis.YP.rotationDegrees(-manipulatorYaw));
+            renderer.renderManipulator(colossus, partial, pose, buffers, LevelRenderer.getLightColor(minecraft.level, BlockPos.containing(at.add(0, 1, 0))));
+            pose.popPose();
+        }
+        buffers.endBatch();
+        if (spin != null) {
+            disc(spin, t, centre.subtract(camera), body.at().y);
+        }
+    }
+
+    /** The limbs spun into a disc, a blur round it, and the glow at its edge, wider the hotter it is. */
+    private static void disc(ColossusStrike spin, double t, Vec3 centre, double raised) {
+        if (spin.doomed() && t > spin.burstsAt()) {
+            return;  // flung: its light is not to be seen through the fog
+        }
+        double heat = spin.heat(t), whirl = spin.doomed() && t >= spin.burstsAt() ? 0
+                : smooth((t - ColossusStrike.FOLD + 6) / 10) * (spin.doomed() ? 1 : 1 - smooth((t - ColossusStrike.SPUN) / 16));
+        if (heat <= 0.01 && whirl <= 0.01) {
+            return;
+        }
+        // At the disc's height (RelicColossusModel#DISC_UP).
+        float y = (float) (centre.y - raised + Math.max(0, raised + ColossusStrike.LOW) + 1.9);
+        float cx = (float) centre.x, cz = (float) centre.z;
+        RenderSystem.enableBlend();
+        RenderSystem.depthMask(false);
+        RenderSystem.enableDepthTest();
+        RenderSystem.disableCull();
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        Matrix4f matrix = new Matrix4f();
+        if (whirl > 0.01) {
+            RenderSystem.defaultBlendFunc();
+            BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            annulus(buffer, matrix, cx, y + 0.6f, cz, 3, (float) ColossusStrike.DISC, 0.16f, 0.15f, 0.14f, (float) (0.32 * whirl), (float) (0.18 * whirl));
+            draw(buffer);
+        }
+        if (heat > 0.01) {
+            RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
+            float h = (float) Math.min(1.5, heat), wide = 0.35f + 2.2f * h, r = (float) ColossusStrike.DISC;
+            float g = Mth.lerp(Math.min(1, h), 0.25f, 0.75f), b = Mth.lerp(Math.max(0, h - 0.8f) / 0.7f, 0.05f, 0.6f);
+            BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            annulus(buffer, matrix, cx, y + 0.65f, cz, r - wide, r + wide * 0.25f, 1, g, b, 0, 0.75f * Math.min(1, h));
+            annulus(buffer, matrix, cx, y + 0.66f, cz, r - wide * 0.35f, r + wide * 0.1f, 1, g, b, 0.6f * Math.min(1, h), 0.6f * Math.min(1, h));
+            // A wall of glow round the rim.
+            int pieces = 64;
+            float high = 0.4f + 1.8f * h;
+            for (int i = 0; i < pieces; i++) {
+                float a0 = i * Mth.TWO_PI / pieces, a1 = (i + 1) * Mth.TWO_PI / pieces;
+                buffer.addVertex(matrix, cx + Mth.sin(a0) * r, y, cz + Mth.cos(a0) * r).setColor(1, g, b, 0.7f * Math.min(1, h));
+                buffer.addVertex(matrix, cx + Mth.sin(a1) * r, y, cz + Mth.cos(a1) * r).setColor(1, g, b, 0.7f * Math.min(1, h));
+                buffer.addVertex(matrix, cx + Mth.sin(a1) * r, y + high, cz + Mth.cos(a1) * r).setColor(1, g, b, 0);
+                buffer.addVertex(matrix, cx + Mth.sin(a0) * r, y + high, cz + Mth.cos(a0) * r).setColor(1, g, b, 0);
+            }
+            draw(buffer);
+            RenderSystem.defaultBlendFunc();
+        }
+        RenderSystem.enableCull();
+        RenderSystem.depthMask(true);
+        RenderSystem.disableBlend();
+    }
+
+    /** A flat ring, its colour fading from the inner edge's alpha to the outer's. */
+    private static void annulus(BufferBuilder buffer, Matrix4f matrix, float x, float y, float z, float inner, float outer,
+                                float r, float g, float b, float innerAlpha, float outerAlpha) {
+        int pieces = 64;
+        inner = Math.max(0, inner);
+        for (int i = 0; i < pieces; i++) {
+            float a0 = i * Mth.TWO_PI / pieces, a1 = (i + 1) * Mth.TWO_PI / pieces;
+            buffer.addVertex(matrix, x + Mth.sin(a0) * inner, y, z + Mth.cos(a0) * inner).setColor(r, g, b, innerAlpha);
+            buffer.addVertex(matrix, x + Mth.sin(a0) * outer, y, z + Mth.cos(a0) * outer).setColor(r, g, b, outerAlpha);
+            buffer.addVertex(matrix, x + Mth.sin(a1) * outer, y, z + Mth.cos(a1) * outer).setColor(r, g, b, outerAlpha);
+            buffer.addVertex(matrix, x + Mth.sin(a1) * inner, y, z + Mth.cos(a1) * inner).setColor(r, g, b, innerAlpha);
+        }
+    }
+
+    private static void draw(BufferBuilder buffer) {
+        var mesh = buffer.build();
+        if (mesh != null) {
+            BufferUploader.drawWithShader(mesh);
         }
     }
 
@@ -573,11 +1270,19 @@ public final class ColossusFightView {
         // Not by the game: it draws nobody who is in a part of the world it has not built yet, as the lair may be
         // behind the player; and the fog is thinner for the colossus and what it flings (see CaveFront).
         buffers.endBatch();
-        float[] fog = CaveFront.thinFog(CaveFront.COLOSSUS_TO);
+        // Not once it is flung far over the edge: then the fog hides it, as anything else so far off.
+        float[] fog = flung(partial) ? null : CaveFront.thinFog(CaveFront.COLOSSUS_TO);
         RelicColossus colossus = real != null ? real : standIn;
-        if (colossus != null) {
-            minecraft.getEntityRenderDispatcher().render(colossus, colossus.getX() - camera.x, colossus.getY() - camera.y, colossus.getZ() - camera.z,
+        if (colossus != null && !gone(colossus, partial)) {
+            Vec3 at = drawnAt(colossus, partial);
+            if (at == null) {
+                at = colossus.position();
+            }
+            minecraft.getEntityRenderDispatcher().render(colossus, at.x - camera.x, at.y - camera.y, at.z - camera.z,
                     0, partial, pose, buffers, minecraft.getEntityRenderDispatcher().getPackedLightCoords(colossus, partial));
+        }
+        if (second && colossus != null) {
+            renderSecond(minecraft, pose, buffers, colossus, Vec3.atBottomCenterOf(middle), camera, partial);
         }
         for (Running running : strikes) {
             double t = running.time(partial);
@@ -602,7 +1307,9 @@ public final class ColossusFightView {
             }
         }
         buffers.endBatch();
-        CaveFront.fogAgain(fog);
+        if (fog != null) {
+            CaveFront.fogAgain(fog);
+        }
         for (Running running : strikes) {
             double t = running.time(partial);
             for (int i = 0; i < running.rows.size(); i++) {
@@ -678,6 +1385,15 @@ public final class ColossusFightView {
 
     /** Where the strikes will land, filling up until they do, and the edge of the plaza. Called by DepthsView, which has set up the drawing. */
     static void renderGround(Matrix4f matrix, float x, float y, float z, float partial) {
+        double rise = since(partial);
+        if (rising() && rise > ColossusRise.LEAPS && rise < ColossusRise.LANDS) {
+            // Where it will come down, as it leaps.
+            BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            zone(buffer, matrix, x, y, z, new ColossusStrike.Zone(ColossusRise.LANDING.x, ColossusRise.LANDING.z, 0, ColossusRise.CRUSH, -Math.PI, Math.PI),
+                    0, (rise - ColossusRise.LEAPS) / (ColossusRise.LANDS - ColossusRise.LEAPS), rise - ColossusRise.LEAPS);
+            draw(buffer);
+            return;
+        }
         if (!fighting()) {
             return;
         }
@@ -695,7 +1411,7 @@ public final class ColossusFightView {
                     }
                 }
                 // What pulls at them, out of the dark; here, as the fog would hide it.
-                Vec3 eye = new Vec3(x, y + 14, z + DepthsShape.MOUTH_Z - 1);
+                Vec3 eye = strike.eye().add(x, y, z + (strike.stance().out() ? 0 : 1));
                 for (int i = 0; i < running.rocks.size(); i++) {
                     ColossusStrike.Rock rock = running.rocks.get(i);
                     float strong = (float) (smooth((t - rock.risesAt()) / 5) * (1 - smooth((t - rock.leaves()) / 3)));
@@ -705,7 +1421,7 @@ public final class ColossusFightView {
                         arc(buffer, matrix, eye, at, i + 50, (ticks + 1) / 2, strong * 0.6f);
                     }
                 }
-            } else if (strike.kind() == Kind.QUAKE) {
+            } else if (strike.kind().quakes()) {
                 if (t < strike.lands()) {
                     zone(buffer, matrix, x, y, z, strike.zone(), 0, t / strike.lands(), t);
                 }
@@ -719,9 +1435,14 @@ public final class ColossusFightView {
                         strip(buffer, matrix, x, y + strike.y(), z, strike.grab(), ColossusStrike.GRAB_HALF, 0, t / strike.lands(), t);
                     }
                 }
-            } else if (t < strike.struck()) {
+            } else if (strike.kind() == Kind.SPIN) {
+                if (t < strike.lands()) {
+                    zone(buffer, matrix, x, y, z, strike.zone(), 0, t / strike.lands(), t);
+                }
+                path(buffer, matrix, x, y, z, strike, t);
+            } else if (strike.zone() != null && t < strike.struck()) {
                 boolean swings = strike.kind().sweeps();
-                zone(buffer, matrix, x, y, z, strike.zone(), swings ? strike.limb() == 0 ? 1 : -1 : 0, t / strike.lands(), t);
+                zone(buffer, matrix, x, y, z, strike.zone(), swings ? strike.startSide() : 0, t / strike.lands(), t);
             }
         }
         edge(buffer, matrix, x, y, z);
@@ -757,6 +1478,41 @@ public final class ColossusFightView {
             double thin = edge / outer;
             ring(buffer, matrix, x, y + 0.02f, z, zone, inner, outer, from, from + thin, rim, flash);
             ring(buffer, matrix, x, y + 0.02f, z, zone, inner, outer, to - thin, to, rim, flash);
+        }
+    }
+
+    /**
+     * The way the spinning disc will go, ahead of it on the ground (it bounces off the edge where the line turns): a
+     * line down its middle, its two edges, and faintly all it will pass over; fading the further ahead it is.
+     */
+    private static void path(BufferBuilder buffer, Matrix4f matrix, float x, float y, float z, ColossusStrike spin, double t) {
+        double until = spin.doomed() ? spin.burstsAt() : ColossusStrike.SPUN + 12;
+        int steps = PATH_AHEAD / PATH_STEP;
+        float shown = (float) Mth.clamp(t / 6, 0, 1);
+        Vec3 last = spin.spunTo(t);
+        for (int i = 1; i <= steps && t + i * PATH_STEP <= until; i++) {
+            Vec3 next = spin.spunTo(t + i * PATH_STEP), way = next.subtract(last).multiply(1, 0, 1);
+            if (way.lengthSqr() < 1e-6) {
+                continue;
+            }
+            way = way.normalize();
+            Vec3 side = new Vec3(way.z, 0, -way.x);
+            float fade = shown * (1 - (i - 1f) / steps);
+            float d = (float) ColossusStrike.DISC;
+            lane(buffer, matrix, x, y + 0.07f, z, last, next, side, 0, d, 0.07f * fade);
+            lane(buffer, matrix, x, y + 0.08f, z, last, next, side, 0, 0.45f, 0.6f * fade);
+            lane(buffer, matrix, x, y + 0.08f, z, last, next, side, d - 0.2f, 0.2f, 0.55f * fade);
+            lane(buffer, matrix, x, y + 0.08f, z, last, next, side, -d + 0.2f, 0.2f, 0.55f * fade);
+            last = next;
+        }
+    }
+
+    /** A piece of a lane on the ground from one point to the next, {@code half} to each side of {@code off} to the side. */
+    private static void lane(BufferBuilder buffer, Matrix4f matrix, float x, float y, float z, Vec3 from, Vec3 to, Vec3 side,
+                             float off, float half, float alpha) {
+        Vec3 a = side.scale(off - half), b = side.scale(off + half);
+        for (Vec3 at : new Vec3[] {from.add(a), from.add(b), to.add(b), to.add(a)}) {
+            buffer.addVertex(matrix, x + (float) at.x, y, z + (float) at.z).setColor(1, 0.3f, 0.06f, alpha);
         }
     }
 
@@ -806,10 +1562,14 @@ public final class ColossusFightView {
         }
     }
 
-    /** A low wall of purple light where the player cannot go on, seen only from near it. */
+    /** A low wall of purple light where the player cannot go on (round the arena the fight is in), seen only from near it. */
     private static void edge(BufferBuilder buffer, Matrix4f matrix, float x, float y, float z) {
-        int pieces = 96;
-        float radius = (float) ColossusStrike.BOUND + 1.2f, high = 5;
+        boolean out = outside();
+        Vec3 middle = ColossusStrike.arenaMiddle(out);
+        x += (float) middle.x;
+        z += (float) middle.z;
+        int pieces = out ? 240 : 96;
+        float radius = (float) ColossusStrike.arenaBound(out) + 1.2f, high = 5;
         for (int i = 0; i < pieces; i++) {
             float a0 = i * Mth.TWO_PI / pieces, a1 = (i + 1) * Mth.TWO_PI / pieces;
             float x0 = x + Mth.sin(a0) * radius, z0 = z + Mth.cos(a0) * radius, x1 = x + Mth.sin(a1) * radius, z1 = z + Mth.cos(a1) * radius;

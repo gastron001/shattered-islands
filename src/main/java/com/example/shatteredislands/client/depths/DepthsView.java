@@ -149,11 +149,15 @@ public final class DepthsView {
             return;
         }
         double dx = player.getX() - middle.getX() - 0.5, dz = player.getZ() - middle.getZ() - 0.5;
-        boolean fighting = ColossusFightView.fighting();  // then no further than the plaza
-        double past = fighting ? Math.hypot(dx, dz) - ColossusStrike.BOUND : DepthsShape.fromMiddle(dx, dz) - DepthsShape.BOUND;
+        // In the fight, no further than its arena: the plaza, or the ruins it leapt into.
+        boolean fighting = ColossusFightView.fighting(), outside = ColossusFightView.outside();
+        Vec3 arena = ColossusStrike.arenaMiddle(outside);
+        double past = fighting ? Math.hypot(dx - arena.x, dz - arena.z) - ColossusStrike.arenaBound(outside)
+                : DepthsShape.beyond(dx, dz, ColossusFightView.won());
         Vec3 push = Vec3.ZERO;
         if (past > 0) {
-            Vec3 in = new Vec3(-dx, 0, Mth.clamp(dz, fighting ? 0 : DepthsShape.LAIR_Z, 0) - dz).normalize();
+            Vec3 in = fighting ? new Vec3(arena.x - dx, 0, arena.z - dz).normalize()
+                    : new Vec3(-dx, 0, Mth.clamp(dz, DepthsShape.LAIR_Z, 0) - dz).normalize();
             push = in.scale(Math.min(0.5, 0.1 + past * 0.12));
         }
         double high = player.getY() - (middle.getY() + (fighting ? 30 : 76));
@@ -170,9 +174,12 @@ public final class DepthsView {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     static void onFogColour(ViewportEvent.ComputeFogColor event) {
         if (active() && event.getCamera().getFluidInCamera() == FogType.NONE) {
-            event.setRed(R);
-            event.setGreen(G);
-            event.setBlue(B);
+            // Greyer in the dust of the colossus' landing.
+            float dust = RiseScene.dust((float) event.getPartialTick());
+            float[] grey = RiseScene.dustColour();
+            event.setRed(Mth.lerp(dust, R, grey[0]));
+            event.setGreen(Mth.lerp(dust, G, grey[1]));
+            event.setBlue(Mth.lerp(dust, B, grey[2]));
         }
     }
 
@@ -195,9 +202,18 @@ public final class DepthsView {
         if (middle == null) {
             return SIGHT;
         }
-        double out = DepthsShape.fromMiddle(camera.x - middle.getX() - 0.5, camera.z - middle.getZ() - 0.5);
-        float t = (float) Mth.clamp((out - DepthsShape.PLAZA) / (DepthsShape.BOUND - DepthsShape.PLAZA), 0, 1);
-        return Mth.lerp(t * t * (3 - 2 * t), SIGHT, SIGHT_AT_BOUNDS);
+        // Once the colossus has flattened the ruins it leapt into, the fog over them thins; in the dust it raises, one
+        // sees nothing.
+        float partial = Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false);
+        float clearer = ColossusFightView.clearer(partial);
+        double dx = camera.x - middle.getX() - 0.5, dz = camera.z - middle.getZ() - 0.5;
+        double out = DepthsShape.fromMiddle(dx, dz) - DepthsShape.PLAZA;
+        if (clearer > 0) {
+            out = Math.min(out, Math.hypot(dx, dz - DepthsShape.SECOND_Z) - (DepthsShape.SECOND_BOUND - 20));
+        }
+        float t = (float) Mth.clamp(out / (DepthsShape.BOUND - DepthsShape.PLAZA), 0, 1);
+        float far = Mth.lerp(t * t * (3 - 2 * t), SIGHT + clearer, SIGHT_AT_BOUNDS + clearer * 0.5f);
+        return Mth.lerp(RiseScene.dust(partial), far, 2.5f);
     }
 
     /** The light down here for a block light and a sky light of 0 to 15: dim, ashen, whatever the hour; fires glow. */
@@ -427,11 +443,17 @@ public final class DepthsView {
             all.add(ColossusFightView.standIn());
         }
         for (RelicColossus colossus : all) {
+            if (ColossusFightView.gone(colossus, partial)) {
+                continue;  // flung far off, into the fog
+            }
             if (minecraft.getEntityRenderDispatcher().getRenderer(colossus) instanceof RelicColossusRenderer renderer) {
                 PoseStack pose = new PoseStack();
-                pose.translate(Mth.lerp(partial, colossus.xOld, colossus.getX()) - camera.x,
-                        Mth.lerp(partial, colossus.yOld, colossus.getY()) - camera.y,
-                        Mth.lerp(partial, colossus.zOld, colossus.getZ()) - camera.z);
+                Vec3 at = ColossusFightView.drawnAt(colossus, partial);
+                if (at == null) {
+                    at = new Vec3(Mth.lerp(partial, colossus.xOld, colossus.getX()), Mth.lerp(partial, colossus.yOld, colossus.getY()),
+                            Mth.lerp(partial, colossus.zOld, colossus.getZ()));
+                }
+                pose.translate(at.x - camera.x, at.y - camera.y, at.z - camera.z);
                 renderer.renderEye(colossus, partial, pose, buffers,
                         colossus.isHidden() ? open : ColossusFightView.eyeOpen(partial));
             }

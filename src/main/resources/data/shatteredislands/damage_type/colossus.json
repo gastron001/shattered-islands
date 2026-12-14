@@ -1,5 +1,5 @@
 {
   "message_id": "shatteredislands.colossus",
-  "scaling": "when_caused_by_living_non_player",
+  "scaling": "never",
   "exhaustion": 0.1
 }

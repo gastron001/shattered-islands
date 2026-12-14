@@ -19,7 +19,9 @@ public final class DepthsShape {
         ROCK, ROCK_ROUGH, ROCK_DARK, BASALT,
         BRICK, BRICK_CRACKED, BRICK_MOSSY, DARK_BRICK, DARK_BRICK_CRACKED, DEEP_BRICK, DEEP_BRICK_CRACKED,
         CHARRED, CHARRED_X, CHARRED_Z, ASH, RUBBLE, RUBBLE_SLAB, EMBERS, FIRE_BED, FIRE, SMOKE, POST,
-        GRASS, SOIL, STONE, PILLAR, PARAPET, DECK, DECK_CRACKED, DECK_SLAB
+        GRASS, SOIL, STONE, PILLAR, PARAPET, DECK, DECK_CRACKED, DECK_SLAB,
+        /** Nothing: what is taken away (see {@link #flattened}). */
+        AIR
     }
 
     /** Takes the blocks of a shape, one at a time; a later one at the same place replaces an earlier one. */
@@ -29,18 +31,34 @@ public final class DepthsShape {
 
     /** The plaza's radius, and how far from its middle (or from the way into the cave) anyone can go. */
     public static final int PLAZA = 35, BOUND = 70;
-    /** How far the ground goes, past what can be reached. */
-    private static final int GROUND = 94;
+    /**
+     * How far the ground goes, past what can be reached, and the city on it; and how far it went before the second
+     * phase's arena was made (the city out to there is as it was, for arenas built before).
+     */
+    public static final int GROUND = 224;
+    private static final int GROUND_BEFORE = 94;
     /** Where the cave's mouth is, where in the cave the colossus stands, and where the cave ends. */
     public static final int MOUTH_Z = -46, LAIR_Z = -78, CAVE_END = -116;
     /** Half the width of the cave's mouth, and the cave's height there. */
     private static final double MOUTH_HALF = 25, CAVE_HEIGHT = 40;
     /** The cliff: how far it goes to the sides and to the back, and how high it is at most. */
-    private static final int CLIFF_X = 94, CLIFF_BACK = -126, CLIFF_FRONT = -18, CLIFF_TOP = 78;
+    private static final int CLIFF_X = 150, CLIFF_BACK = -126, CLIFF_FRONT = -18, CLIFF_TOP = 78;
+    /** How far to the sides the cliff's face curves forward as far as it once went (it goes on curving past there). */
+    private static final double CLIFF_CURVE = 94;
+    /** How far forward the cliff comes at all (at its ends, far to the sides). */
+    private static final int CLIFF_REACHES = 24;
     /** How thick the cliff's skin is: behind it is hollow, as nobody sees that. */
     private static final int SKIN = 3;
     /** The city's lots: one building at most every this many blocks. */
     private static final int LOT = 16;
+
+    /**
+     * Where the colossus lands when it leaps out of its cave, out in the ruins away from it (z), the middle of the
+     * second phase's arena: how far from there anyone can go then; how far round it the city is flattened (the last
+     * {@link #FLAT_EDGE} of it less and less); and where it is flung at the end of that phase, far over the edge, past
+     * the end of the city, where the fog hides it.
+     */
+    public static final int SECOND_Z = 48, SECOND_BOUND = 72, FLAT = 92, FLAT_EDGE = 12, THROWN_Z = SECOND_Z + SECOND_BOUND + 150;
 
     /** The small island's radius, and how far from its middle its bridge breaks off (toward +x). */
     public static final int ISLAND = 8, BRIDGE_END = 24;
@@ -48,6 +66,15 @@ public final class DepthsShape {
     private DepthsShape() {}
 
     // ---- The arena ----
+
+    /**
+     * How far past where anyone can go x, z is (below 0 inside): from the line from the plaza's middle to the colossus,
+     * or, once the second phase has been won ({@code won}), from where it landed in the flattened city as well.
+     */
+    public static double beyond(double x, double z, boolean won) {
+        double out = fromMiddle(x, z) - BOUND;
+        return won ? Math.min(out, Math.hypot(x, z - SECOND_Z) - SECOND_BOUND) : out;
+    }
 
     /** How far x, z is from the line from the plaza's middle to the colossus. */
     public static double fromMiddle(double x, double z) {
@@ -116,23 +143,10 @@ public final class DepthsShape {
     // ---- The city ----
 
     private static void city(Sink sink) {
+        // Near the plaza as it always was; further out, a city of its own, where there was none.
         Random random = new Random(90210);
-        int lots = GROUND / LOT + 1;
-        for (int i = -lots; i <= lots; i++) {
-            for (int j = -lots; j <= lots; j++) {
-                int cx = i * LOT + random.nextInt(5) - 2, cz = j * LOT + random.nextInt(5) - 2;
-                int w = 9 + random.nextInt(5), d = 9 + random.nextInt(5);
-                // Taller ones stand further back, so that they show over the ones in front.
-                int h = 7 + random.nextInt(9) + (random.nextInt(3) == 0 ? 12 : 0);
-                int style = random.nextInt(3);
-                long seed = random.nextLong();
-                double near = Math.hypot(Math.max(0, Math.abs(cx) - w / 2.0), Math.max(0, Math.abs(cz) - d / 2.0));
-                if (near < PLAZA + 2.5 || Math.hypot(cx, cz) > GROUND - 8 || cz - d / 2 < cliffFront(cx) + 6) {
-                    continue;
-                }
-                ruin(sink, cx - w / 2, cz - d / 2, w, d, h, style, new Random(seed));
-            }
-        }
+        lots(sink, random, GROUND_BEFORE, 0);
+        lots(sink, new Random(90211), GROUND, GROUND_BEFORE - 5);
         // Broken lamp posts round the plaza.
         for (int i = 0; i < 20; i++) {
             double angle = (i + 0.5) / 20 * Math.PI * 2;
@@ -143,6 +157,27 @@ public final class DepthsShape {
             int tall = 1 + random.nextInt(5);
             for (int y = 0; y < tall; y++) {
                 sink.put(x, y, z, Material.POST);
+            }
+        }
+    }
+
+    /** The buildings on a grid of lots out to {@code to} from the middle, but those of lots within {@code from} of it. */
+    private static void lots(Sink sink, Random random, int to, int from) {
+        int lots = to / LOT + 1;
+        for (int i = -lots; i <= lots; i++) {
+            for (int j = -lots; j <= lots; j++) {
+                int cx = i * LOT + random.nextInt(5) - 2, cz = j * LOT + random.nextInt(5) - 2;
+                int w = 9 + random.nextInt(5), d = 9 + random.nextInt(5);
+                // Taller ones stand further back, so that they show over the ones in front.
+                int h = 7 + random.nextInt(9) + (random.nextInt(3) == 0 ? 12 : 0);
+                int style = random.nextInt(3);
+                long seed = random.nextLong();
+                double near = Math.hypot(Math.max(0, Math.abs(cx) - w / 2.0), Math.max(0, Math.abs(cz) - d / 2.0));
+                if (near < PLAZA + 2.5 || Math.hypot(cx, cz) > to - 8 || Math.hypot(i * LOT, j * LOT) <= from
+                        || cz - d / 2 < cliffFront(cx) + 6) {
+                    continue;
+                }
+                ruin(sink, cx - w / 2, cz - d / 2, w, d, h, style, new Random(seed));
             }
         }
     }
@@ -234,16 +269,60 @@ public final class DepthsShape {
         }
     }
 
+    // ---- Flattened ----
+
+    /**
+     * What the colossus' leap out of its cave does to the arena (see world/depths/ColossusFight): round where it lands
+     * the ruins are blown down to their footings, less and less so toward the edge, and the ground is strewn with
+     * rubble and embers, to make room for the second phase. The plaza and the cliff stay as they are.
+     */
+    public static void flattened(Sink sink) {
+        arena((x, y, z, material) -> {
+            if (y >= 0 && flattens(x, z) && y >= kept(x, z)) {
+                sink.put(x, y, z, Material.AIR);
+            }
+        });
+        for (int x = -FLAT; x <= FLAT; x++) {
+            for (int z = SECOND_Z - FLAT; z <= SECOND_Z + FLAT; z++) {
+                if (!flattens(x, z) || kept(x, z) > 0 || Math.hypot(x, z) < PLAZA + 1) {
+                    continue;
+                }
+                double pick = hash(61, x, 0, z), worn = noise(62, x / 6.0, z / 6.0);
+                sink.put(x, -1, z, pick > 0.985 ? Material.EMBERS : worn < 0.3 ? Material.SCORCHED : worn < 0.5 ? Material.GRAVEL
+                        : worn < 0.68 ? Material.ASH : worn < 0.8 ? Material.PAVING_CRACKED : Material.EARTH);
+                if (pick < 0.05) {
+                    sink.put(x, 0, z, Material.RUBBLE);
+                } else if (pick < 0.08) {
+                    sink.put(x, 0, z, Material.RUBBLE_SLAB);
+                } else if (pick > 0.997) {
+                    sink.put(x, -1, z, Material.FIRE_BED);
+                    sink.put(x, 0, z, Material.FIRE);
+                }
+            }
+        }
+    }
+
+    /** Whether the landing flattens anything there. */
+    private static boolean flattens(int x, int z) {
+        return Math.hypot(x, z - SECOND_Z) <= FLAT && z > cliffFront(x) + 3 && fromMiddle(x, z) <= GROUND;
+    }
+
+    /** How high what was there still stands: nothing near where it landed, more and more toward the edge. */
+    private static double kept(int x, int z) {
+        double out = Math.hypot(x, z - SECOND_Z) - (FLAT - FLAT_EDGE);
+        return out <= 0 ? 0 : out * 2.4 + 3 * noise(63, x / 5.0, z / 5.0);
+    }
+
     // ---- The cliff and the cave ----
 
     /** Where the cliff's face is at x: it comes forward to the sides, around the plaza. */
     private static double cliffFront(double x) {
-        double side = Math.abs(x) / CLIFF_X;
+        double side = Math.abs(x) / CLIFF_CURVE;
         return MOUTH_Z + 22 * side * side + 7 * (noise(21, x / 15.0, 0) - 0.5);
     }
 
     private static void cliff(Sink sink) {
-        int sx = 2 * CLIFF_X + 1, sz = CLIFF_FRONT - CLIFF_BACK + 1, sy = CLIFF_TOP + 1;
+        int sx = 2 * CLIFF_X + 1, sz = CLIFF_REACHES - CLIFF_BACK + 1, sy = CLIFF_TOP + 1;
         boolean[] solid = new boolean[sx * sy * sz];
         Random random = new Random(4477);
         // Fangs of rock hanging from the cave's roof, thickest at its mouth.

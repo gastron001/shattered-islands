@@ -54,5 +54,19 @@
         "stream": true
       }
     ]
+  },
+  "ambient.arena_grind": {
+    "subtitle": "subtitles.shatteredislands.ambient.arena_grind",
+    "sounds": [
+      "shatteredislands:arena/grind_1",
+      "shatteredislands:arena/grind_2",
+      "shatteredislands:arena/grind_3"
+    ]
+  },
+  "colossus.roar": {
+    "subtitle": "subtitles.shatteredislands.colossus.roar",
+    "sounds": [
+      "shatteredislands:colossus/roar"
+    ]
   }
 }

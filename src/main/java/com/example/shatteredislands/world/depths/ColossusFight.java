@@ -4,35 +4,64 @@ import com.example.shatteredislands.ShatteredIslands;
 import com.example.shatteredislands.entity.RelicColossus;
 import com.example.shatteredislands.mixin.ServerGamePacketListenerAccessor;
 import com.example.shatteredislands.world.depths.ColossusStrike.Kind;
+import com.example.shatteredislands.world.depths.ColossusStrike.Stance;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Interaction;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
+import java.util.stream.IntStream;
 
 /**
  * One player's fight with the Relic Colossus, run by their Descent while they are in their arena.
  *
- * <p>So far it has one phase: the colossus stays in its cave, where nothing can hurt it, and strikes out
+ * <p>In its first phase the colossus stays in its cave, where nothing can hurt it, and strikes out
  * over the plaza with its limbs, with rocks and with the ground itself (see ColossusStrike). Where a
  * strike will land is shown on the ground before it does. While something sweeps over the ground, nothing
  * is stomped on or grabbed, nor the other way round. Whoever comes near the cave is swatted away at once.
- * After {@link #LENGTH} ticks survived it stops.
+ * Of its two sweeps, the foot along an arc goes after who is further than the plaza's middle, the whole leg
+ * on the ground after who is nearer, and either after who is within {@link #SWEEPS_OVERLAP} of it.
+ *
+ * <p>After {@link #LENGTH} ticks survived it stops, and the colossus has its say; then it comes out of its
+ * cave and leaps far into the ruins (ColossusRise), where the dust it raises hides the city being flattened round
+ * it (DepthsShape#flattened, for good), a far bigger arena; and the second phase begins there.
+ *
+ * <p>In the second it stands on four legs, and strikes much as before, with any of them, but
+ * never with more than two at a time: it stomps, sweeps a third of the way round itself with a whole leg
+ * laid on the ground (on the side that leg is on), grabs who flies and flings rocks; it raises the earth by
+ * slamming down its whole ball (rows of earth out all round it), and turns to face the player when it has a mind
+ * to. Its limbs reach only so far ({@link ColossusStrike#ARM_REACH}), and only the one nearest the player goes after
+ * them, never two at once; whoever is further off it leaps onto. After every
+ * {@link #SPIN_AFTER} or so of those it spins, its limbs a disc round it, over the arena and off its edge, growing
+ * hotter (its edge, hot, sets who it hits on fire), until it overheats and comes to a stop: then a cooling module
+ * comes out of its back while it cools, for {@link ColossusStrike#COOLING_TICKS}; it can be hit once, and is then
+ * drawn back in and shut away, the cooling over; three hits in all break it. Nothing else hurts it ({@link RelicColossus}).
+ * The spin after that it does not survive: with nothing to cool it, it does not stop, but runs for the edge of the
+ * arena nearest where it will lie, bursts against it, leaving one of its magnetic manipulators there, and is flung far
+ * over it, past the end of the city, where the fog hides it. That is the end of it, for now.
+ *
+ * <p>Its blows go through armour, and take a share of the player's health, not so many hearts.
  */
 public final class ColossusFight {
-    /** How many phases there are so far, and how long the first is: three minutes. */
-    static final int PHASES = 1;
+    /** How many phases there are, and how long the first is: three minutes. */
+    static final int PHASES = 2;
     public static final int LENGTH = 3 * 60 * 20;
     /** Quiet before the first strike; and between strikes, at the start and near the end. */
     private static final int QUIET = 60, GAP_AT_FIRST = 40, GAP_AT_LAST = 14;
@@ -46,13 +75,38 @@ public final class ColossusFight {
     private static final double REACH_UP = 6, EARTH_UP = 2.6;
     /** For this long after being thrown, the fall does not hurt. */
     private static final int SOFT_LANDING = 70;
+    /** How far on either side of the plaza's middle (from the colossus) either sweep may come. */
+    static final double SWEEPS_OVERLAP = 5;
+
+    // The second phase.
+    /** Quiet after it has roared; the gap between its strikes. */
+    private static final int SECOND_QUIET = 40, SECOND_GAP = 22;
+    /** How many other attacks it makes between one spin and the next, at least (and up to {@link #SPIN_MORE} more). */
+    private static final int SPIN_AFTER = 10, SPIN_MORE = 3;
+    /** Once hit, the module is drawn in, and is out again to be hit after this many ticks (as client/depths/ColossusFightView shows it). */
+    public static final int MODULE_AGAIN = 30;
+    /** Its legs that may be off the ground at once: it stands on the others. */
+    private static final int LEGS_OFF = 2;
+    /** How far to the side of where it faces the player may be before it may turn; and how far it turns at most. */
+    /**
+     * It turns once the player is this far off its front, in steps of at most {@link #TURN_STEP}, one after another
+     * until they are within {@link #TURN_DONE} of it.
+     */
+    private static final double TURN_FROM = Math.toRadians(70), TURN_STEP = Math.toRadians(40), TURN_DONE = Math.toRadians(20);
+    /** How many hits break the cooling module. */
+    public static final int MODULE_HITS = 3;
+    /** How high the ball's middle is over its feet (blocks). */
+    public static final double BALL = 226 / 16.0, SHELL = 7.4;
+
+    /** Striking out; having its say once the first phase is survived; coming out of its cave; the second phase. */
+    private enum Stage { FIGHTING, SPEAKING, RISING, SECOND }
 
     private static final ResourceKey<DamageType> DAMAGE =
             ResourceKey.create(Registries.DAMAGE_TYPE, ResourceLocation.fromNamespaceAndPath(ShatteredIslands.MOD_ID, "colossus"));
 
     private static final class Running {
         final ColossusStrike strike;
-        int time;
+        int time, lastHit = -100;
         boolean caught, hit;
 
         Running(ColossusStrike strike) {
@@ -62,17 +116,31 @@ public final class ColossusFight {
 
     private final ServerLevel sky;
     private final BlockPos middle;
+    /** What is done to the arena when the colossus lands in the ruins (Descent). */
+    private final Runnable flatten;
     private final RandomSource random = RandomSource.create();
     private final List<Running> strikes = new ArrayList<>();
     private int survived, nextId, untilNext = QUIET, untilSwat, soft;
+    /** Whether it is turning to face the player, a step at a time. */
+    private boolean turning;
     private Kind last;
     /** Where the player was a tick ago, and how they move on average (blocks per tick). */
     private Vec3 before, moving = Vec3.ZERO;
     private boolean stopped;
+    private Stage stage = Stage.FIGHTING;
+    private int stageTicks;
+    // The second phase: where it stands; the module's hits, and the round in which it was last hit; the next spin.
+    private Stance stance = Stance.LAIR;
+    private int moduleHits, lastModuleHit = -1000, sinceSpin, spinAfter;
+    private boolean wrecked;
+    /** Who it fights, and with which colossus, as of the last tick. */
+    private ServerPlayer player;
+    private RelicColossus colossus;
 
-    ColossusFight(ServerLevel sky, BlockPos middle, ServerPlayer player) {
+    ColossusFight(ServerLevel sky, BlockPos middle, ServerPlayer player, Runnable flatten) {
         this.sky = sky;
         this.middle = middle;
+        this.flatten = flatten;
         PacketDistributor.sendToPlayer(player, new DescentPayloads.Fight(DescentPayloads.Fight.ON, LENGTH));
     }
 
@@ -82,56 +150,84 @@ public final class ColossusFight {
         PacketDistributor.sendToPlayer(player, new DescentPayloads.Fight(DescentPayloads.Fight.TIME, LENGTH - survived));
     }
 
+    /** Whether the colossus is coming out of its cave (a cutscene, on the client). */
+    boolean rising() {
+        return stage == Stage.RISING;
+    }
+
+    /** Whether the arena is the second phase's (from when it lands in the ruins). */
+    boolean outside() {
+        return stage == Stage.SECOND || stage == Stage.RISING && stageTicks >= ColossusRise.LANDS;
+    }
+
     /** Ends it, won or not. */
     void stop() {
         stopped = true;
         strikes.clear();
+        moduleBox(null);
     }
 
-    /** @return true once the player has survived the phase */
+    /** For the command: straight to the colossus coming out of its cave. */
+    void rise(ServerPlayer player) {
+        strikes.clear();
+        survived = LENGTH;
+        stage = Stage.RISING;
+        stageTicks = 0;
+        Vec3 view = Vec3.atBottomCenterOf(middle).add(ColossusRise.VIEW);
+        player.stopRiding();
+        player.teleportTo(sky, view.x, view.y, view.z, 180, 0);
+        player.setDeltaMovement(Vec3.ZERO);
+        PacketDistributor.sendToPlayer(player, new DescentPayloads.Fight(DescentPayloads.Fight.RISE, 0));
+    }
+
+    /**
+     * Where the colossus is kept once it is all over: where it lies, but no further than the arena goes (it lies past
+     * the end of it, where the client draws it: there it would be in nobody's care).
+     */
+    Vec3 restsAt() {
+        return Vec3.atBottomCenterOf(middle).add(within(stance.at()));
+    }
+
+    /** That place on the ground, but within the arena's ground. */
+    private static Vec3 within(Vec3 at) {
+        double out = Math.hypot(at.x, at.z), most = DepthsShape.GROUND - 12;
+        return out > most ? new Vec3(at.x * most / out, 0, at.z * most / out) : new Vec3(at.x, 0, at.z);
+    }
+
+    float restsFacing() {
+        return stance.yaw() * Mth.RAD_TO_DEG;
+    }
+
+    /** @return true once the colossus lies in the ruins: where the fight ends, for now */
     boolean tick(ServerPlayer player, RelicColossus colossus) {
+        this.player = player;
+        this.colossus = colossus;
+        if (stage == Stage.SECOND) {
+            return tickSecond(player, colossus);
+        }
+        if (stage != Stage.FIGHTING) {
+            return afterwards(player);
+        }
         if (player.isSpectator() && survived < LENGTH) {
             return false;
         }
-        Vec3 at = player.position().subtract(Vec3.atBottomCenterOf(middle));
-        if (before != null) {
-            Vec3 step = at.subtract(before);
-            moving = moving.lerp(step.lengthSqr() > 9 ? Vec3.ZERO : step, 0.25);
-        }
-        before = at;
+        Vec3 at = watch(player);
 
         survived++;
         if (survived % 20 == 0) {
             // The client counts for itself (client/depths/ColossusHud); this keeps it right.
             PacketDistributor.sendToPlayer(player, new DescentPayloads.Fight(DescentPayloads.Fight.TIME, Math.max(0, LENGTH - survived)));
         }
-        boolean held = false;
-        for (Iterator<Running> it = strikes.iterator(); it.hasNext(); ) {
-            Running running = it.next();
-            running.time++;
-            tickStrike(player, at, running, colossus);
-            if (stopped || !player.isAlive()) {
-                return false;  // it was a deadly blow (see Descent#collapse)
-            }
-            held |= running.caught && running.time < running.strike.throwsAt();
-            if (running.time >= running.strike.ends(running.caught)) {
-                it.remove();
-            }
-        }
-        if (held) {
-            soft = SOFT_LANDING;
-        }
-        if (soft > 0) {
-            // The client has them in the claw, then in the air: neither counts as flying or falling.
-            soft--;
-            player.resetFallDistance();
-            ((ServerGamePacketListenerAccessor) player.connection).shatteredislands$setAboveGroundTickCount(0);
-            untilNext = Math.max(untilNext, 25);
+        Boolean held = tickStrikes(player, at, colossus);
+        if (held == null) {
+            return false;  // it was a deadly blow (see Descent#collapse)
         }
         if (survived >= LENGTH && !held) {
             PacketDistributor.sendToPlayer(player, new DescentPayloads.Fight(DescentPayloads.Fight.OVER, 0));
-            stop();
-            return true;
+            strikes.clear();
+            stage = Stage.SPEAKING;
+            stageTicks = 0;
+            return false;
         }
 
         untilSwat--;
@@ -145,6 +241,83 @@ public final class ColossusFight {
         return false;
     }
 
+    /** Where the player is, from the middle; and how they move on average. */
+    private Vec3 watch(ServerPlayer player) {
+        Vec3 at = player.position().subtract(Vec3.atBottomCenterOf(middle));
+        if (before != null) {
+            Vec3 step = at.subtract(before);
+            moving = moving.lerp(step.lengthSqr() > 9 ? Vec3.ZERO : step, 0.25);
+        }
+        before = at;
+        return at;
+    }
+
+    /** One tick of each strike going on. @return whether the player is held in a claw; null if they have been dealt a deadly blow */
+    private Boolean tickStrikes(ServerPlayer player, Vec3 at, RelicColossus colossus) {
+        boolean held = false;
+        for (Iterator<Running> it = strikes.iterator(); it.hasNext(); ) {
+            Running running = it.next();
+            running.time++;
+            tickStrike(player, at, running, colossus);
+            if (stopped || !player.isAlive()) {
+                return null;
+            }
+            held |= running.caught && running.time < running.strike.throwsAt();
+            if (running.time >= running.strike.ends(running.caught)) {
+                it.remove();
+                if (running.strike.kind().body()) {
+                    stance = running.strike.endStance();
+                    wrecked |= running.strike.doomed();
+                }
+            }
+        }
+        if (held) {
+            soft = SOFT_LANDING;
+        }
+        if (soft > 0) {
+            // The client has them in the claw, then in the air: neither counts as flying or falling.
+            soft--;
+            player.resetFallDistance();
+            ((ServerGamePacketListenerAccessor) player.connection).shatteredislands$setAboveGroundTickCount(0);
+            untilNext = Math.max(untilNext, 25);
+        }
+        return held;
+    }
+
+    /** Once the first phase is over: it speaks, then comes out. */
+    private boolean afterwards(ServerPlayer player) {
+        stageTicks++;
+        if (stage == Stage.SPEAKING) {
+            if (stageTicks >= ColossusRise.AFTER_OVER) {
+                rise(player);
+            }
+            return false;
+        }
+        // The cutscene holds them where they watch from: neither flying nor falling counts.
+        player.resetFallDistance();
+        ((ServerGamePacketListenerAccessor) player.connection).shatteredislands$setAboveGroundTickCount(0);
+        if (stageTicks == ColossusRise.LANDS) {
+            Vec3 at = player.position().subtract(Vec3.atBottomCenterOf(middle)), on = ColossusRise.LANDING;
+            if (Math.hypot(at.x - on.x, at.z - on.z) < ColossusRise.CRUSH) {
+                hit(player, null, 0.25f, away(at, on.x, on.z, 1.6, 0.6));
+            }
+        }
+        if (stageTicks == ColossusRise.FLATTENS) {
+            // Behind the dust.
+            flatten.run();
+        }
+        if (stageTicks >= ColossusRise.LENGTH) {
+            stage = Stage.SECOND;
+            stance = Stance.standing(ColossusRise.LANDING.x, ColossusRise.LANDING.z, ColossusRise.yaw(ColossusRise.LENGTH));
+            untilNext = SECOND_QUIET;
+            sinceSpin = 0;
+            spinAfter = SPIN_AFTER + random.nextInt(SPIN_MORE + 1);
+            before = null;
+            PacketDistributor.sendToPlayer(player, new DescentPayloads.Fight(DescentPayloads.Fight.SECOND, 0));
+        }
+        return false;
+    }
+
     // ---- Striking out ----
 
     /** Too near: at once, with whichever limb is free, or else with the one that has only begun something. */
@@ -153,7 +326,7 @@ public final class ColossusFight {
         if (limb < 0) {
             limb = at.x >= 0 ? 0 : 1;
         }
-        begin(player, new ColossusStrike(nextId++, Kind.SWAT, limb, (float) at.x, 0, (float) at.z, 0));
+        begin(player, ColossusStrike.fromLair(nextId++, Kind.SWAT, limb, (float) at.x, 0, (float) at.z, 0));
         untilSwat = strikes.getLast().strike.struck() + SWAT_AGAIN;
         untilNext = Math.max(untilNext, 30);
     }
@@ -165,28 +338,20 @@ public final class ColossusFight {
             untilNext = 4;
             return;
         }
-        // A little ahead of who runs, so that running straight on does not always do.
-        double ahead = switch (kind) {
-            case STOMP -> 14;
-            case CATCH -> 11;
-            case DEBRIS -> 32;
-            case QUAKE -> 24;
-            default -> 0;
-        } * (0.5 + random.nextDouble() * 0.6);
-        Vec3 aim = at.add(moving.x * ahead, 0, moving.z * ahead);
-        double out = Math.hypot(aim.x, aim.z);
-        if (out > ColossusStrike.BOUND - 1) {
-            aim = aim.scale((ColossusStrike.BOUND - 1) / out);
-        }
-        if (kind == Kind.REAP && !ColossusStrike.canReap(aim.x, aim.z)) {
-            kind = Kind.SWEEP;
+        Vec3 aim = aim(kind, at);
+        if (kind == Kind.SWEEP || kind == Kind.REAP) {
+            kind = sweepFor(aim);
+            if (kind == null) {
+                untilNext = 4;
+                return;
+            }
         }
         int limb = !kind.limbed() ? 0 : freeLimb(random.nextInt(5) == 0 ? random.nextInt(2) : aim.x >= 0 ? 0 : 1);
         if (limb < 0) {
             untilNext = 4;
             return;
         }
-        ColossusStrike strike = new ColossusStrike(nextId++, kind, limb, (float) aim.x, flying ? (float) at.y : 0, (float) aim.z, random.nextInt());
+        ColossusStrike strike = ColossusStrike.fromLair(nextId++, kind, limb, (float) aim.x, flying ? (float) at.y : 0, (float) aim.z, random.nextInt());
         begin(player, strike);
         last = kind;
         float done = survived / (float) LENGTH;
@@ -194,21 +359,64 @@ public final class ColossusFight {
                 : strike.struck() + Mth.lerpInt(done, GAP_AT_FIRST, GAP_AT_LAST);
     }
 
-    /** What it does as a rule, as often as it is in here. */
+    /** A little ahead of who runs, so that running straight on does not always do; within the plaza. */
+    private Vec3 aim(Kind kind, Vec3 at) {
+        double ahead = switch (kind) {
+            case STOMP -> 14;
+            case CATCH -> 11;
+            case DEBRIS -> 32;
+            case QUAKE -> 24;
+            case JUMP -> 30;
+            default -> 0;
+        } * (0.5 + random.nextDouble() * 0.6);
+        Vec3 aim = at.add(moving.x * ahead, 0, moving.z * ahead);
+        boolean outside = stage == Stage.SECOND;
+        if (outside && (kind == Kind.STOMP || kind == Kind.CATCH)) {
+            // No further than its limbs reach.
+            Vec3 off = aim.subtract(stance.at()).multiply(1, 0, 1);
+            if (off.length() > ColossusStrike.ARM_REACH) {
+                aim = stance.at().add(off.scale(ColossusStrike.ARM_REACH / off.length())).add(0, aim.y, 0);
+            }
+        }
+        // Within the arena; where it leaps, far enough in that it stands in it.
+        double keep = kind == Kind.JUMP ? ColossusStrike.JUMP_KEEP_IN : 1;
+        Vec3 middle = ColossusStrike.arenaMiddle(outside), off = aim.subtract(middle).multiply(1, 0, 1);
+        double out = off.length(), bound = ColossusStrike.arenaBound(outside);
+        return out > bound - keep ? middle.add(off.scale((bound - keep) / out)).add(0, aim.y, 0) : aim;
+    }
+
+    /**
+     * Which sweep goes after someone there: the foot along an arc beyond the plaza's middle, the whole leg on the
+     * ground before it, and within {@link #SWEEPS_OVERLAP} of it either; one that goes with what is going on, or null.
+     */
+    private Kind sweepFor(Vec3 aim) {
+        double out = Math.hypot(aim.x, aim.z - DepthsShape.LAIR_Z), middle = -DepthsShape.LAIR_Z;
+        boolean reap = out < middle + SWEEPS_OVERLAP && fits(Kind.REAP), sweep = out > middle - SWEEPS_OVERLAP && fits(Kind.SWEEP);
+        if (reap && sweep) {
+            return random.nextBoolean() ? Kind.REAP : Kind.SWEEP;
+        }
+        return reap ? Kind.REAP : sweep ? Kind.SWEEP : null;
+    }
+
+    /** What it does as a rule, as often as it is in here (its two sweeps share their places: see {@link #sweepFor}). */
     private static final Kind[] USUAL = {Kind.STOMP, Kind.STOMP, Kind.STOMP, Kind.SWEEP, Kind.SWEEP, Kind.REAP, Kind.REAP,
             Kind.CATCH, Kind.CATCH, Kind.DEBRIS, Kind.DEBRIS, Kind.DEBRIS, Kind.QUAKE, Kind.QUAKE, Kind.QUAKE};
 
     /** Something other than the last time that goes with what is still going on; null if there is nothing. */
     private Kind pick(Vec3 at) {
         List<Kind> kinds = new ArrayList<>(List.of(USUAL));
-        kinds.removeIf(kind -> kind == last || !fits(kind) || kind == Kind.REAP && !ColossusStrike.canReap(at.x, at.z));
+        // A sweep is a sweep, whichever of the two it turns out to be.
+        kinds.replaceAll(kind -> kind == Kind.REAP ? Kind.SWEEP : kind);
+        Kind lastKind = last == Kind.REAP ? Kind.SWEEP : last;
+        kinds.removeIf(kind -> kind == lastKind || kind != Kind.SWEEP && !fits(kind));
         return kinds.isEmpty() ? null : kinds.get(random.nextInt(kinds.size()));
     }
 
     /** Whether nothing going on rules it out ({@link Kind#goesWith}). */
     private boolean fits(Kind kind) {
         return strikes.stream().allMatch(running -> running.strike.kind().goesWith(kind)
-                || running.time > (running.caught ? running.strike.throwsAt() : running.strike.struck()) + CLEAR);
+                || !running.strike.kind().body() && !kind.body()
+                && running.time > (running.caught ? running.strike.throwsAt() : running.strike.struck()) + CLEAR);
     }
 
     /** A limb that has no blow still to deal, this one if possible; -1 if there is none. */
@@ -234,6 +442,256 @@ public final class ColossusFight {
         PacketDistributor.sendToPlayer(player, new DescentPayloads.Strike(strike));
     }
 
+    // ---- The second phase ----
+
+    private boolean tickSecond(ServerPlayer player, RelicColossus colossus) {
+        Vec3 at = watch(player);
+        if (tickStrikes(player, at, colossus) == null) {
+            return false;
+        }
+        place(colossus);
+        moduleBox(cooling());
+        throwWhileSpinning(player, at);
+        if (wrecked) {
+            PacketDistributor.sendToPlayer(player, new DescentPayloads.Fight(DescentPayloads.Fight.DONE, 0));
+            return true;
+        }
+        untilNext--;
+        if (player.isSpectator() || strikes.stream().anyMatch(running -> running.strike.kind().body()) || untilNext > 0) {
+            return false;
+        }
+        if (sinceSpin >= spinAfter) {
+            // With everything else done first.
+            if (strikes.isEmpty()) {
+                spin(player, at);
+            } else {
+                untilNext = 4;
+            }
+            return false;
+        }
+        boolean flying = at.y > REACH_UP - 1 && !player.onGround();
+        boolean limbsBusy = strikes.stream().anyMatch(running -> running.strike.kind().limbed());
+        double aside = Mth.wrapDegrees(Math.toDegrees(Math.atan2(at.x - stance.x(), at.z - stance.z()) - stance.facing())) * Mth.DEG_TO_RAD;
+        boolean turn = turning ? Math.abs(aside) > TURN_DONE : last != Kind.TURN && Math.abs(aside) > TURN_FROM && random.nextFloat() < 0.55f;
+        boolean starts = !turning;
+        turning = turn && !flying && !limbsBusy;
+        if (turning && starts && !strikes.stream().anyMatch(running -> running.strike.kind() == Kind.DEBRIS)) {
+            // As it turns to face them, it flings rocks their way.
+            Vec3 aim = aim(Kind.DEBRIS, at);
+            begin(player, new ColossusStrike(nextId++, Kind.DEBRIS, 0, (float) aim.x, 0, (float) aim.z, random.nextInt(), stance));
+        }
+        if (turning) {
+            // It has a mind to face them, a step at a time; the yaw goes against the way a Zone measures.
+            begin(player, new ColossusStrike(nextId++, Kind.TURN, 0, (float) -Mth.clamp(aside, -TURN_STEP, TURN_STEP), 0, 0, 0, stance));
+            last = Kind.TURN;
+            untilNext = 2;
+            return false;
+        }
+        // Out of its limbs' reach, it leaps after them (or reaches them otherwise).
+        boolean far = Math.hypot(at.x - stance.x(), at.z - stance.z()) > ColossusStrike.ARM_REACH;
+        Kind kind = flying && !far ? Kind.CATCH : pickSecond(at, far);
+        int limb = kind == null || !kind.limbed() ? 0 : legFor(kind, at);
+        if (kind == null || limb < 0) {
+            untilNext = 4;
+            return false;
+        }
+        Vec3 aim = aim(kind, at);
+        ColossusStrike strike = new ColossusStrike(nextId++, kind, limb, (float) aim.x, flying ? (float) at.y : 0, (float) aim.z, random.nextInt(), stance);
+        begin(player, strike);
+        last = kind;
+        sinceSpin++;
+        untilNext = kind == Kind.SLAM || kind == Kind.JUMP ? strike.ends(false) + 10
+                : random.nextFloat() < 0.35f ? 16 : strike.struck() + SECOND_GAP;
+        return false;
+    }
+
+    /** What it does, as often as it is in here (its turning and spinning come by themselves); and to who is out of reach. */
+    private static final Kind[] SECOND_USUAL = {Kind.STOMP, Kind.STOMP, Kind.STOMP, Kind.REAP, Kind.REAP, Kind.REAP,
+            Kind.DEBRIS, Kind.DEBRIS, Kind.SLAM, Kind.SLAM, Kind.SLAM};
+    private static final Kind[] SECOND_FAR = {Kind.JUMP, Kind.JUMP, Kind.JUMP, Kind.DEBRIS, Kind.SLAM};
+
+    private Kind pickSecond(Vec3 at, boolean far) {
+        List<Kind> kinds = new ArrayList<>(List.of(far ? SECOND_FAR : SECOND_USUAL));
+        kinds.removeIf(kind -> kind == last && kind != Kind.JUMP || !fits(kind) || kind.limbed() && legFor(kind, at) < 0
+                || (kind == Kind.SLAM || kind == Kind.JUMP) && !strikes.isEmpty());
+        return kinds.isEmpty() ? null : kinds.get(random.nextInt(kinds.size()));
+    }
+
+    /**
+     * The leg it does it with: the one nearest the player (for the sweep, the one whose side they are on), if it is free
+     * and enough others stand; if it is busy, none: two limbs never go after them at once, but another may once they
+     * are nearer it. -1 for none.
+     */
+    private int legFor(Kind kind, Vec3 at) {
+        long off = strikes.stream().filter(running -> running.strike.kind().limbed() && !running.strike.home(running.time, running.caught)).count();
+        double reach = kind == Kind.REAP ? ColossusStrike.OUT_REAP : ColossusStrike.ARM_REACH;
+        if (off >= LEGS_OFF || Math.hypot(at.x - stance.x(), at.z - stance.z()) > reach) {
+            return -1;
+        }
+        double toward = Math.atan2(at.x - stance.x(), at.z - stance.z());
+        Comparator<Integer> nearest = kind == Kind.REAP
+                ? Comparator.comparingDouble(leg -> Math.abs(Mth.wrapDegrees(Math.toDegrees(toward - stance.legAngle(leg)))))
+                : Comparator.comparingDouble(leg -> stance.foot(leg).distanceToSqr(at.x, 0, at.z));
+        int leg = IntStream.range(0, 4).boxed().min(nearest).orElseThrow();
+        boolean busy = strikes.stream().anyMatch(running -> running.strike.kind().limbed() && running.strike.limb() == leg);
+        boolean sideways = kind == Kind.REAP && Math.abs(Mth.wrapDegrees(Math.toDegrees(toward - stance.legAngle(leg)))) >= 55;
+        return busy || sideways ? -1 : leg;
+    }
+
+    private void spin(ServerPlayer player, Vec3 at) {
+        boolean doomed = moduleHits >= MODULE_HITS;
+        double way = Math.atan2(at.x - stance.x(), at.z - stance.z());
+        ColossusStrike strike = new ColossusStrike(nextId++, Kind.SPIN, 0, (float) way, doomed ? 1 : 0, 0, random.nextInt(), stance);
+        begin(player, strike);
+        last = Kind.SPIN;
+        lastModuleHit = -1000;
+        sinceSpin = 0;
+        spinAfter = SPIN_AFTER + random.nextInt(SPIN_MORE + 1);
+        untilNext = strike.ends(false) + SECOND_QUIET;
+    }
+
+    /** Keeps the colossus where it is seen to be, for what hits it. */
+    private void place(RelicColossus colossus) {
+        if (colossus == null) {
+            return;
+        }
+        ColossusStrike.Body body = body();
+        Vec3 at = Vec3.atBottomCenterOf(middle).add(within(body.at()));
+        float yaw = (float) body.yaw() * Mth.RAD_TO_DEG;
+        colossus.moveTo(at.x, at.y, at.z, yaw, 0);
+        colossus.setYBodyRot(yaw);
+        colossus.setYHeadRot(yaw);
+        colossus.setDeltaMovement(Vec3.ZERO);
+    }
+
+    private ColossusStrike.Body body() {
+        for (Running running : strikes) {
+            if (running.strike.kind().body()) {
+                return running.strike.body(running.time);
+            }
+        }
+        return new ColossusStrike.Body(stance.at(), stance.yaw());
+    }
+
+    // ---- The cooling module ----
+
+    /** The spin, while its module is out to be hit; or null. */
+    private Running cooling() {
+        if (player == null || moduleHits >= MODULE_HITS) {
+            return null;
+        }
+        for (Running running : strikes) {
+            ColossusStrike strike = running.strike;
+            if (strike.kind() == Kind.SPIN && !strike.doomed() && running.time >= ColossusStrike.MODULE_OUT && running.time <= ColossusStrike.MODULE_IN) {
+                return running;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * What is hit for the module, while it is out: an invisible box round it (an Interaction, as the colossus' own box
+     * is all of it), kept where it is; gone when it is not out.
+     */
+    private void moduleBox(Running spin) {
+        if (spin == null) {
+            if (moduleBox != null) {
+                moduleBox.discard();
+                moduleBox = null;
+            }
+            return;
+        }
+        Vec3 at = Vec3.atBottomCenterOf(middle).add(spin.strike.modulePoint(spin.time)).subtract(0, MODULE_BOX / 2, 0);
+        if (moduleBox == null || moduleBox.isRemoved()) {
+            moduleBox = EntityType.INTERACTION.create(sky);
+            if (moduleBox == null) {
+                return;
+            }
+            net.minecraft.nbt.CompoundTag tag = moduleBox.saveWithoutId(new net.minecraft.nbt.CompoundTag());
+            tag.putFloat("width", (float) MODULE_BOX);
+            tag.putFloat("height", (float) MODULE_BOX);
+            moduleBox.load(tag);
+            moduleBox.addTag(MODULE_TAG);
+            moduleBox.setPos(at);
+            sky.addFreshEntity(moduleBox);
+        }
+        moduleBox.setPos(at);
+    }
+
+    /** The size of the box round the module (blocks), and the tag it has. */
+    private static final double MODULE_BOX = 3.2;
+    static final String MODULE_TAG = ShatteredIslands.MOD_ID + "_module";
+    private Interaction moduleBox;
+
+    /** Someone has struck at the box round the module: whether it was this fight's. */
+    boolean moduleStruck(net.minecraft.world.entity.Entity box) {
+        Running spin = cooling();
+        return box == moduleBox && spin != null && strikeModule(spin);
+    }
+
+    /** Something has hit the colossus there (in the world), as a shot does: whether that was its cooling module, out. */
+    boolean moduleHit(RelicColossus hit, Vec3 at) {
+        Running spin = cooling();
+        if (hit != colossus || spin == null) {
+            return false;
+        }
+        Vec3 module = Vec3.atBottomCenterOf(middle).add(spin.strike.modulePoint(spin.time));
+        return at.distanceTo(module) < MODULE_BOX && strikeModule(spin);
+    }
+
+    /** The module is hit, if not just now (on the server, but for the time on the client): sparks, it goes in, cooling over. */
+    private boolean strikeModule(Running running) {
+        ColossusStrike strike = running.strike;
+        if (running.time - lastModuleHit < MODULE_AGAIN) {
+            return false;
+        }
+        Vec3 module = Vec3.atBottomCenterOf(middle).add(strike.modulePoint(running.time));
+        lastModuleHit = running.time;
+        // Once only: it draws the module in and shuts the lid over it, done cooling (the client does the same).
+        // The wait for what follows the spin was counted from its start: shortened as much as the spin is.
+        untilNext -= Math.max(0, ColossusStrike.MODULE_IN - running.time);
+        running.time = Math.max(running.time, ColossusStrike.MODULE_IN);
+        moduleHits++;
+        boolean broken = moduleHits >= MODULE_HITS;
+        sky.sendParticles(player, ParticleTypes.ELECTRIC_SPARK, true, module.x, module.y, module.z, broken ? 80 : 30, 0.7, 0.7, 0.7, 0.4);
+        sky.sendParticles(player, ParticleTypes.LAVA, true, module.x, module.y, module.z, broken ? 20 : 6, 0.4, 0.4, 0.4, 0);
+        sky.sendParticles(player, ParticleTypes.LARGE_SMOKE, true, module.x, module.y, module.z, broken ? 30 : 8, 0.5, 0.5, 0.5, 0.05);
+        sky.playSound(null, module.x, module.y, module.z, SoundEvents.ANVIL_LAND, SoundSource.HOSTILE, 1.4f, 1.3f);
+        sky.playSound(null, module.x, module.y, module.z, SoundEvents.GLASS_BREAK, SoundSource.HOSTILE, 1.6f, 0.6f);
+        if (broken) {
+            // The next spin will be its last.
+            sky.playSound(null, module.x, module.y, module.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 2.5f, 0.8f);
+        }
+        PacketDistributor.sendToPlayer(player, new DescentPayloads.Fight(DescentPayloads.Fight.MODULE, moduleHits));
+        moduleBox(null);
+        return true;
+    }
+
+    // ---- Rocks while it spins ----
+
+    /** How long between the rocks it tears up and flings while it spins, and until the next. */
+    private static final int SPIN_ROCKS_EVERY = 70;
+    private int untilSpinRocks;
+
+    /** While the disc spins, it flings rocks at the player now and then, torn up round it as it goes. */
+    private void throwWhileSpinning(ServerPlayer player, Vec3 at) {
+        Running spin = strikes.stream().filter(running -> running.strike.kind() == Kind.SPIN).findFirst().orElse(null);
+        if (spin == null || player.isSpectator()) {
+            untilSpinRocks = SPIN_ROCKS_EVERY / 2;
+            return;
+        }
+        ColossusStrike strike = spin.strike;
+        int until = strike.doomed() ? strike.burstsAt() - 30 : ColossusStrike.SPUN - 30;
+        if (spin.time < ColossusStrike.FOLD + 20 || spin.time > until || --untilSpinRocks > 0) {
+            return;
+        }
+        untilSpinRocks = SPIN_ROCKS_EVERY;
+        ColossusStrike.Body body = strike.body(spin.time);
+        Stance now = Stance.standing(body.at().x, body.at().z, body.yaw());
+        Vec3 aim = aim(Kind.DEBRIS, at);
+        begin(player, new ColossusStrike(nextId++, Kind.DEBRIS, 0, (float) aim.x, 0, (float) aim.z, random.nextInt(), now));
+    }
+
     // ---- Blows ----
 
     private void tickStrike(ServerPlayer player, Vec3 at, Running running, RelicColossus colossus) {
@@ -242,27 +700,31 @@ public final class ColossusFight {
         switch (strike.kind()) {
             case STOMP -> {
                 if (time == strike.lands() && at.y < REACH_UP && strike.zone().has(at.x, at.z)) {
-                    hit(player, colossus, 14, away(at, strike.x(), strike.z(), 0.9, 0.5));
+                    hit(player, colossus, 0.3f, away(at, strike.x(), strike.z(), 0.9, 0.5));
                 }
             }
             case SWEEP, REAP -> {
                 if (at.y < REACH_UP && strike.swungOver(time, at.x, at.z)) {
                     // Swept along with it.
-                    hit(player, colossus, 12, new Vec3(strike.limb() == 0 ? -1.3 : 1.3, 0.55, 0.3));
+                    double way = strike.startSide() * (strike.stance().out() ? -1 : 1);
+                    Vec3 push = strike.stance().out()
+                            ? sideways(at, strike.stance(), way)
+                            : new Vec3(strike.limb() == 0 ? -1.3 : 1.3, 0.55, 0.3);
+                    hit(player, colossus, 0.25f, push);
                 }
             }
             case QUAKE -> {
                 if (time == strike.lands() && at.y < REACH_UP && strike.zone().has(at.x, at.z)) {
                     running.hit = true;
-                    hit(player, colossus, 14, away(at, strike.zone().x(), strike.zone().z(), 0.9, 0.5));
+                    hit(player, colossus, 0.3f, away(at, strike.zone().x(), strike.zone().z(), 0.9, 0.5));
                 } else if (!running.hit && at.y < EARTH_UP && strike.raised(time, at.x, at.z)) {
                     running.hit = true;  // one row is enough
-                    hit(player, colossus, 11, away(at, strike.zone().x(), strike.zone().z(), 0.35, 0.65));
+                    hit(player, colossus, 0.2f, away(at, strike.zone().x(), strike.zone().z(), 0.35, 0.65));
                 }
             }
             case SWAT -> {
                 if (at.y < REACH_UP && strike.swungOver(time, at.x, at.z)) {
-                    hit(player, colossus, 10, away(at, 0, ColossusStrike.MOUTH_Z - 10, 2.1, 0.55));
+                    hit(player, colossus, 0.2f, away(at, 0, ColossusStrike.MOUTH_Z - 10, 2.1, 0.55));
                 }
             }
             case DEBRIS -> {
@@ -271,7 +733,7 @@ public final class ColossusFight {
                             && Math.hypot(at.x - rock.end().x, at.z - rock.end().z) < ColossusStrike.ROCK_RADIUS;
                     boolean struck = time > rock.leaves() + 8 && time < rock.lands() && at.y > 4 && rock.at(time).distanceTo(at.add(0, 1, 0)) < 2.6;
                     if (landed || struck) {
-                        hit(player, colossus, 9, away(at, rock.end().x, rock.end().z, 0.5, 0.35));
+                        hit(player, colossus, 0.18f, away(at, rock.end().x, rock.end().z, 0.5, 0.35));
                         return;
                     }
                 }
@@ -279,15 +741,55 @@ public final class ColossusFight {
             case CATCH -> {
                 if (!running.caught && Math.abs(at.y - strike.y()) < REACH_UP && strike.grabs(time, at.x, at.z)
                         && strikes.stream().noneMatch(other -> other.caught && other.time < other.strike.throwsAt())
-                        && hit(player, colossus, 5, null)) {
+                        && hit(player, colossus, 0.08f, null)) {
                     running.caught = true;
                     player.stopRiding();
                     player.stopFallFlying();
                     PacketDistributor.sendToPlayer(player, new DescentPayloads.Caught(strike.id(), time));
                 } else if (running.caught && time == strike.throwsAt()) {
-                    hit(player, colossus, 7, null);  // the client lets them fly
+                    hit(player, colossus, 0.12f, null);  // the client lets them fly
                 }
             }
+            case SLAM -> {
+                Vec3 on = strike.stance().at();
+                double out = Math.hypot(at.x - on.x, at.z - on.z);
+                if (time == strike.lands() && at.y < REACH_UP && out < ColossusStrike.SLAM_RADIUS) {
+                    running.hit = true;
+                    hit(player, colossus, 0.35f, away(at, on.x, on.z, 1.2, 0.6));
+                } else if (!running.hit && at.y < EARTH_UP && strike.raised(time, at.x, at.z)) {
+                    running.hit = true;  // one row is enough
+                    hit(player, colossus, 0.2f, away(at, on.x, on.z, 0.35, 0.65));
+                }
+            }
+            case SPIN -> {
+                Vec3 body = strike.body(time).at();
+                double out = Math.hypot(at.x - body.x, at.z - body.z);
+                int whirls = strike.doomed() ? strike.burstsAt() : ColossusStrike.SPUN;
+                double heat = strike.heat(time);
+                if (time > ColossusStrike.FOLD - 4 && time <= whirls && out < ColossusStrike.DISC + 0.6 && at.y < 3.5 && time - running.lastHit >= 10) {
+                    running.lastHit = time;
+                    if (hit(player, colossus, 0.25f, away(at, body.x, body.z, 1.3, 0.5))) {
+                        burn(player, heat);
+                    }
+                }
+                if (strike.doomed() && time == strike.burstsAt() && out < 14 && hit(player, colossus, 0.25f, away(at, body.x, body.z, 1.5, 0.7))) {
+                    burn(player, heat);
+                }
+            }
+            case JUMP -> {
+                Vec3 on = new Vec3(strike.x(), 0, strike.z());
+                if (time == strike.lands() && at.y < REACH_UP && Math.hypot(at.x - on.x, at.z - on.z) < ColossusStrike.JUMP_RADIUS) {
+                    hit(player, colossus, 0.35f, away(at, on.x, on.z, 1.4, 0.6));
+                }
+            }
+            case TURN -> { }
+        }
+    }
+
+    /** Hot enough, its edge sets who it hits on fire: the hotter, the longer they burn. */
+    private static void burn(ServerPlayer player, double heat) {
+        if (heat > 0.35) {
+            player.igniteForSeconds((float) (2 + 6 * Math.min(1, heat)));
         }
     }
 
@@ -297,6 +799,14 @@ public final class ColossusFight {
         return way.scale(speed).add(0, up, 0);
     }
 
+    /** Swept round the colossus with the leg: along the way it swings ({@code way} 1 for toward +x of where it is), and a little out. */
+    private static Vec3 sideways(Vec3 at, Stance stance, double way) {
+        Vec3 out = new Vec3(at.x - stance.x(), 0, at.z - stance.z());
+        out = out.lengthSqr() < 0.01 ? new Vec3(0, 0, 1) : out.normalize();
+        Vec3 round = new Vec3(out.z, 0, -out.x).scale(way);
+        return round.scale(1.3).add(out.scale(0.4)).add(0, 0.55, 0);
+    }
+
     /** A blow of the colossus; null if it is not there. */
     static DamageSource damage(ServerLevel sky, RelicColossus colossus) {
         var type = sky.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE).getHolderOrThrow(DAMAGE);
@@ -304,13 +814,14 @@ public final class ColossusFight {
     }
 
     /**
-     * @param push the speed it gives them; null for none
+     * @param share how much of the player's greatest health it takes (through armour: see the damage type's tags)
+     * @param push  the speed it gives them; null for none
      * @return whether it can touch them at all
      */
-    private boolean hit(ServerPlayer player, RelicColossus colossus, float damage, Vec3 push) {
+    private boolean hit(ServerPlayer player, RelicColossus colossus, float share, Vec3 push) {
         // A blow from the second limb, or a second rock, counts as well as the first.
         player.invulnerableTime = Math.min(player.invulnerableTime, 10);
-        player.hurt(damage(sky, colossus), damage);
+        player.hurt(damage(sky, colossus), share * player.getMaxHealth());
         if (stopped || !player.isAlive()) {
             return false;
         }

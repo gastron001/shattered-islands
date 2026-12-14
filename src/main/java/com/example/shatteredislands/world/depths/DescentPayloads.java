@@ -58,9 +58,14 @@ public final class DescentPayloads {
         }
     }
 
-    /** To the client: the fight with the colossus begins, or has been survived (see ColossusFight); or only how many ticks are left of it. */
+    /**
+     * To the client: the fight with the colossus begins, or its first phase has been survived, or the colossus comes out
+     * of its cave, or the second phase begins, or the colossus lies in the ruins at the end of it (see ColossusFight,
+     * ColossusRise); or only how many ticks are left of the first ({@code left}), or how many times its cooling module
+     * has been hit ({@code left} too).
+     */
     public record Fight(int state, int left) implements CustomPacketPayload {
-        public static final int ON = 1, OVER = 2, TIME = 4;
+        public static final int ON = 1, OVER = 2, TIME = 4, RISE = 8, SECOND = 16, MODULE = 32, DONE = 64;
         public static final Type<Fight> TYPE = DescentPayloads.type("colossus_fight");
         public static final StreamCodec<ByteBuf, Fight> STREAM_CODEC = StreamCodec.composite(
                 ByteBufCodecs.VAR_INT, Fight::state, ByteBufCodecs.VAR_INT, Fight::left, Fight::new);
@@ -103,6 +108,17 @@ public final class DescentPayloads {
         public static final Type<Dying> TYPE = DescentPayloads.type("descent_dying");
         public static final StreamCodec<ByteBuf, Dying> STREAM_CODEC = StreamCodec.composite(
                 ByteBufCodecs.VAR_INT, Dying::part, ByteBufCodecs.BOOL, Dying::onBack, Dying::new);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /** To the client: whether this player has beaten the colossus (their compass then leads back to the rift, see client/world/RiftCompass). */
+    public record Beaten(boolean beaten) implements CustomPacketPayload {
+        public static final Type<Beaten> TYPE = DescentPayloads.type("colossus_beaten");
+        public static final StreamCodec<ByteBuf, Beaten> STREAM_CODEC = ByteBufCodecs.BOOL.map(Beaten::new, Beaten::beaten);
 
         @Override
         public Type<? extends CustomPacketPayload> type() {

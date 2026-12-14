@@ -91,7 +91,7 @@ public final class DescentCutscene {
 
     /** Whether this cutscene or the one of a death down there has the player: no HUD, no hands. */
     static boolean handsOff() {
-        return active() || DeathScene.active();
+        return active() || DeathScene.active() || RiseScene.active();
     }
 
     // ---- From the server ----
@@ -317,6 +317,16 @@ public final class DescentCutscene {
 
     // ---- Going on ----
 
+    /** No flying while a cutscene has the player, whether creative's or the wings'. */
+    @SubscribeEvent
+    static void onClientTickBefore(ClientTickEvent.Pre event) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player != null && handsOff() && player.getAbilities().flying) {
+            player.getAbilities().flying = false;
+            player.onUpdateAbilities();
+        }
+    }
+
     @SubscribeEvent
     static void onClientTick(ClientTickEvent.Post event) {
         Minecraft minecraft = Minecraft.getInstance();
@@ -406,6 +416,7 @@ public final class DescentCutscene {
     /** Black as the fall goes into the dark, and bars above and below like a film's. */
     public static void render(GuiGraphics graphics, DeltaTracker deltaTracker) {
         DeathScene.render(graphics, deltaTracker);
+        RiseScene.render(graphics, deltaTracker);
         if (part == Part.NONE) {
             return;
         }

@@ -18,15 +18,27 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.core.particles.BlockParticleOption;
+import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.DamageTypeTags;
+import com.example.shatteredislands.world.depths.Descent;
+import org.joml.Vector3f;
+import java.util.Optional;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
 /**
  * A boss: a ball of armour with one eye on long limbs of crushed stone and metal (see
  * client/boss/RelicColossusModel for its looks). By itself it only stands there; in the Depths
- * world/depths/ColossusFight does the fighting for it.
+ * world/depths/ColossusFight does the fighting for it. No weapon hurts it ({@link #hurt}).
  */
 public class RelicColossus extends Mob {
     /** In blocks. The width is that of the ball; the limbs reach out past it. */
@@ -135,5 +147,50 @@ public class RelicColossus extends Mob {
     @Override
     public boolean causeFallDamage(float fallDistance, float multiplier, DamageSource source) {
         return false;
+    }
+
+    /**
+     * Nothing hurts it: whatever hits it, with whatever, rings off its armour in a spray of grey, and does it no harm.
+     * But for its cooling module, when that is out in the fight (world/depths/ColossusFight#moduleHit), which is its
+     * own sparks and sound; and for what nothing withstands (/kill, the void).
+     */
+    @Override
+    public boolean hurt(DamageSource source, float amount) {
+        if (source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+            return super.hurt(source, amount);
+        }
+        if (!(level() instanceof ServerLevel level)) {
+            return false;
+        }
+        Entity by = source.getDirectEntity() != null ? source.getDirectEntity() : source.getEntity();
+        if (by == null || by == this) {
+            return false;  // fire, falling, and the like: it does not feel them
+        }
+        // A shot that hits its cooling module (a blow at it hits the box round it instead: Descent#onAttack).
+        if (by != source.getEntity() && Descent.colossusHit(this, by.position())) {
+            return false;
+        }
+        Vec3 at = struckAt(by);
+        level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.IRON_BLOCK.defaultBlockState()), at.x, at.y, at.z,
+                14, 0.2, 0.2, 0.2, 0.15);
+        level.sendParticles(new DustParticleOptions(new Vector3f(0.52f, 0.52f, 0.55f), 1.3f), at.x, at.y, at.z, 10, 0.25, 0.25, 0.25, 0);
+        level.sendParticles(ParticleTypes.SMOKE, at.x, at.y, at.z, 4, 0.1, 0.1, 0.1, 0.02);
+        level.playSound(null, at.x, at.y, at.z, SoundEvents.IRON_GOLEM_DAMAGE, SoundSource.HOSTILE, 1.2f, 0.7f + random.nextFloat() * 0.2f);
+        level.playSound(null, at.x, at.y, at.z, SoundEvents.ANVIL_PLACE, SoundSource.HOSTILE, 0.35f, 1.5f + random.nextFloat() * 0.3f);
+        return false;
+    }
+
+    /** Where on it a blow lands: where who struck looks at it, or what flew at it is. */
+    private Vec3 struckAt(Entity by) {
+        if (by instanceof LivingEntity living) {
+            Vec3 eye = living.getEyePosition(), look = living.getLookAngle();
+            Optional<Vec3> on = getBoundingBox().clip(eye, eye.add(look.scale(8)));
+            if (on.isPresent()) {
+                return on.get();
+            }
+            AABB box = getBoundingBox();
+            return new Vec3(Mth.clamp(eye.x, box.minX, box.maxX), Mth.clamp(eye.y, box.minY, box.maxY), Mth.clamp(eye.z, box.minZ, box.maxZ));
+        }
+        return by.position();
     }
 }

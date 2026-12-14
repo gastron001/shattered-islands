@@ -185,6 +185,8 @@ public class ShatteredIslands {
                 (payload, context) -> com.example.shatteredislands.client.depths.ColossusFightView.caught(payload));
         event.registrar("1").playToClient(DescentPayloads.Dying.TYPE, DescentPayloads.Dying.STREAM_CODEC,
                 (payload, context) -> com.example.shatteredislands.client.depths.DeathScene.dying(payload));
+        event.registrar("1").playToClient(DescentPayloads.Beaten.TYPE, DescentPayloads.Beaten.STREAM_CODEC,
+                (payload, context) -> com.example.shatteredislands.client.world.RiftCompass.beaten(payload.beaten()));
         event.registrar("1").playToServer(DescentPayloads.Tell.TYPE, DescentPayloads.Tell.STREAM_CODEC,
                 (payload, context) -> {
                     if (context.player() instanceof net.minecraft.server.level.ServerPlayer player) {

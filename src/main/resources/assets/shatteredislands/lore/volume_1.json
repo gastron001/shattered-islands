@@ -22,14 +22,14 @@
   },
   "unnumbered": [
     1,
-    26,
-    27,
-    28
+    28,
+    29,
+    30
   ],
   "openings": {
     "0": "lore_log_front",
-    "12": "lore_log_end",
-    "13": "lore_log_end"
+    "13": "lore_log_end",
+    "14": "lore_log_end"
   },
   "pages": [
     [
@@ -377,6 +377,50 @@
     ],
     [
       {
+        "text": "shatteredislands.lore.volume_1.l13e"
+      },
+      {
+        "grid": [
+          "",
+          "shatteredislands:solarium_ingot",
+          "",
+          "",
+          "shatteredislands:sunstone_pillar",
+          "",
+          "",
+          "shatteredislands:solarium_ingot",
+          ""
+        ],
+        "result": "shatteredislands:solarium_strut"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l13f"
+      }
+    ],
+    [
+      {
+        "text": "shatteredislands.lore.volume_1.l13g"
+      },
+      {
+        "grid": [
+          "",
+          "shatteredislands:sunstone_focus",
+          "",
+          "shatteredislands:sunstone_focus",
+          "shatteredislands:solarium_block",
+          "shatteredislands:sunstone_focus",
+          "",
+          "shatteredislands:sunstone_focus",
+          ""
+        ],
+        "result": "shatteredislands:sunheart"
+      },
+      {
+        "text": "shatteredislands.lore.volume_1.l13h"
+      }
+    ],
+    [
+      {
         "log": "14",
         "day": "47"
       },
@@ -513,7 +557,7 @@
     [
       {
         "leaf": "lore/log_leaf_front",
-        "beneath": 28
+        "beneath": 30
       },
       {
         "log": "23",
@@ -527,7 +571,7 @@
     [
       {
         "leaf": "lore/log_leaf_back",
-        "beneath": 25
+        "beneath": 27
       }
     ],
     [

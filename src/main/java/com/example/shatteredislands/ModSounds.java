@@ -28,6 +28,10 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> RIFT_HUM = sound("rift.hum");
     /** The Shattered Islands' wind, a 24-second loop (tools/make_wind_sound.py), see client/WindSound. */
     public static final DeferredHolder<SoundEvent, SoundEvent> WIND = sound("ambient.wind");
+    /** Metal grinding from the colossus' place, now and then, three variants (client/world/ArenaGrind). */
+    public static final DeferredHolder<SoundEvent, SoundEvent> ARENA_GRIND = sound("ambient.arena_grind");
+    /** The colossus out of its cave, roaring like a machine: the arena clips pitched down and layered (see sound_sources). */
+    public static final DeferredHolder<SoundEvent, SoundEvent> COLOSSUS_ROAR = sound("colossus.roar");
 
     private ModSounds() {}
 
