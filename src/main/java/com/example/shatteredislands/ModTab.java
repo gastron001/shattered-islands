@@ -51,6 +51,7 @@ public final class ModTab {
         islands.add(LandmarkBlocks.TELESCOPE);
         islands.add(SwordRifts.RIFT_ESSENCE);
         islands.add(CloudCharm.CLOUDSTEP_CHARM);
+        islands.add(com.example.shatteredislands.world.depths.DepthsItems.COLOSSUS_CORE);
         // The pedestal always (the Soaring rite needs it); powder and liquid only with Create (see Refining).
         List<ItemLike> sunstone = new ArrayList<>(Sunstone.ALL);
         sunstone.add(Refining.SUNSTONE_PEDESTAL);

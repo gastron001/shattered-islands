@@ -162,6 +162,8 @@ public final class VoidFog {
                         float edge = (float) Mth.clamp((reach - Math.sqrt(dx * dx + dz * dz)) / (reach * 0.3), 0, 1);
                         alpha *= edge;
                     }
+                    // None where the colossus' storm goes through it.
+                    alpha *= com.example.shatteredislands.client.depths.StormView.fog(wx, wz);
                     alphas[gx * (CELLS + 1) + gz] = alpha;
                 }
             }

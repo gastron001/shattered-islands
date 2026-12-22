@@ -67,6 +67,8 @@ public final class DescentCutscene {
     // the eye, the camera going back, the end.
     private static final int DOWN = 28, UP = 50, LEFT = 62, RIGHT = 92, AHEAD = 122, FLINCH = 140, CAVE = 152, CAVE_SEEN = 188,
             EYE = 214, BACK = 280, END = 322;
+    /** Who has beaten the colossus only looks round, and then to where it lies: there is nothing in the cave any more. */
+    private static final int QUIET_END = 166;
     /** The wait before the landing shows: at least this long, at most that (ticks). */
     private static final int WAIT_LOOK = 5, WAIT_MIN = 6 * WAIT_LOOK + 2, WAIT_MAX = 300;
     private static final double FALL_SPEED = Descent.DROP / (double) DOWN;
@@ -91,7 +93,7 @@ public final class DescentCutscene {
 
     /** Whether this cutscene or the one of a death down there has the player: no HUD, no hands. */
     static boolean handsOff() {
-        return active() || DeathScene.active() || RiseScene.active();
+        return active() || DeathScene.active() || RiseScene.active() || GrabScene.active() || FallScene.active();
     }
 
     // ---- From the server ----
@@ -159,6 +161,9 @@ public final class DescentCutscene {
         if (part == Part.WAIT || t < DOWN) {
             return middle.add(0, part == Part.WAIT ? Descent.DROP : Descent.DROP - FALL_SPEED * t, 0);
         }
+        if (RemainsView.there()) {
+            return middle;
+        }
         // The flinch: a small start backward, away from the cave.
         double start = smooth((t - FLINCH) / 5), hop = t > FLINCH && t < FLINCH + 5 ? 0.22 * Math.sin((t - FLINCH) / 5 * Math.PI) : 0;
         return middle.add(0, hop, 0.7 * start);
@@ -180,11 +185,20 @@ public final class DescentCutscene {
         float pitch = (float) (38 * (1 - smooth((t - UP + 6) / 10)) - 8 * smooth((t - LEFT) / 10) * (1 - smooth((t - AHEAD) / 8)));
         float head = (float) (-62 * smooth((t - LEFT) / 12) + 126 * smooth((t - RIGHT) / 16) - 64 * smooth((t - AHEAD) / 10));
         float body = head * 0.35f;
+        if (RemainsView.there()) {
+            float round = Mth.wrapDegrees(atRemains() - 180) * (float) smooth((t - AHEAD) / 26);
+            return new float[] {180 + body + round, 180 + head + round, pitch};
+        }
         // The flinch, shoulders up; then eyes on the cave.
         double flinch = smooth((t - FLINCH) / 3) * (1 - smooth((t - FLINCH - 8) / 6));
         pitch += (float) (-14 * flinch - 6 * smooth((t - CAVE) / 9));
         head += (float) (18 * flinch);
         return new float[] {180 + body, 180 + head, pitch};
+    }
+
+    /** The way to what is left of the colossus, as a yaw. */
+    private static float atRemains() {
+        return (float) (Mth.atan2(-RemainsView.shape().x, RemainsView.shape().z) * Mth.RAD_TO_DEG);
     }
 
     private static void movePlayer(LocalPlayer player) {
@@ -205,7 +219,7 @@ public final class DescentCutscene {
         player.setXRot(is[2]);
         boolean falling = part == Part.JUMP ? time > LEAP : time < DOWN;
         boolean crouched = part == Part.JUMP ? time > LEAP - 9 && time <= LEAP
-                : part == Part.LAND && (time >= DOWN && time < UP || time > FLINCH && time < FLINCH + 9);
+                : part == Part.LAND && (time >= DOWN && time < UP || !RemainsView.there() && time > FLINCH && time < FLINCH + 9);
         player.setForcedPose(crouched ? Pose.CROUCHING : Pose.STANDING);
         // Arms and legs flail in the fall, and walk the steps to the edge.
         double walked = before.multiply(1, 0, 1).distanceTo(now.multiply(1, 0, 1));
@@ -249,10 +263,17 @@ public final class DescentCutscene {
 
     private static View landView(double t, Vec3 eyes) {
         Vec3 self = player(t);
-        double shake = 0.9 * fade(t - DOWN, 14) + 0.5 * fade(t - FLINCH, 16) + 0.45 * fade(t - EYE, 30);
+        boolean quiet = RemainsView.there();
+        double shake = 0.9 * fade(t - DOWN, 14) + (quiet ? 0 : 0.5 * fade(t - FLINCH, 16) + 0.45 * fade(t - EYE, 30));
         // Between the player and the cave, low, the cave behind it: it sees their face, and the city behind them.
         Vec3 front = middle.add(-2.1, 1.35, -7.2).lerp(middle.add(-1.2, 1.7, -5.4), smooth((t - UP) / 80));
         View atPlayer = look(front, self.add(0, 1.25, 0), t, shake, true);
+        if (quiet) {
+            double back = smooth((t - AHEAD) / (QUIET_END - 2 - AHEAD));
+            Vec3 eye = self.add(eyes), at = front.lerp(eye, back);
+            float[] turned = turned(t);
+            return new View(at, atPlayer.yaw() + Mth.wrapDegrees(turned[1] - atPlayer.yaw()) * (float) back, Mth.lerp((float) back, atPlayer.pitch(), turned[2]), outOfHead(at, eye));
+        }
         if (t <= CAVE - 6) {
             return atPlayer;
         }
@@ -382,6 +403,14 @@ public final class DescentCutscene {
             }
         } else if (time == LEFT || time == RIGHT) {
             sound(SoundEvents.AMBIENT_CAVE.value(), 0.5f, 0.7f);
+        } else if (RemainsView.there()) {
+            DepthsView.setSight(time < AHEAD ? DepthsView.SIGHT : (float) Mth.lerp(smooth((time - AHEAD) / 30.0), DepthsView.SIGHT, CAVE_SIGHT));
+            if (time >= QUIET_END) {
+                stop();
+                player.setPos(middle);
+                PacketDistributor.sendToServer(new Tell(Tell.DONE));
+            }
+            return;
         } else if (time == FLINCH) {
             sound(SoundEvents.WARDEN_STEP, 2, 0.5f);
             sound(SoundEvents.DEEPSLATE_BREAK, 1, 0.5f);
@@ -417,6 +446,8 @@ public final class DescentCutscene {
     public static void render(GuiGraphics graphics, DeltaTracker deltaTracker) {
         DeathScene.render(graphics, deltaTracker);
         RiseScene.render(graphics, deltaTracker);
+        GrabScene.render(graphics, deltaTracker);
+        FallScene.render(graphics, deltaTracker);
         if (part == Part.NONE) {
             return;
         }

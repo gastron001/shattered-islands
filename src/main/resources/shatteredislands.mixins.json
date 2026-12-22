@@ -22,6 +22,7 @@
     "client.HumanoidArmorLayerMixin",
     "client.HumanoidModelMixin",
     "client.CreativeModeTabsAccessor",
+    "client.ItemInHandLayerMixin",
     "client.ItemPickerMenuMixin",
     "client.LevelRendererMixin",
     "client.ParticleEngineMixin",

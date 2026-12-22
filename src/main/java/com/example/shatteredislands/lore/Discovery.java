@@ -215,6 +215,11 @@ public final class Discovery {
                 if (has(player, INGOT_MADE)) {
                     knowParts(player, false);  // made the ingot before the parts came with it
                 }
+                for (int volume = 1; volume <= Lore.BOOKS.size(); volume++) {
+                    if (has(player, bookDone(volume))) {
+                        Library.finish(player.server, volume);  // read before the world kept count of it
+                    }
+                }
                 sync(player);
             }
         });
@@ -280,6 +285,7 @@ public final class Discovery {
                 net.minecraft.world.item.Item book = Lore.BOOKS.get(payload.volume() - 1).get();
                 if (player.getMainHandItem().is(book) || player.getOffhandItem().is(book) || Library.has(player.server, payload.volume())) {
                     add(player, bookDone(payload.volume()), true);
+                    Library.finish(player.server, payload.volume());
                 }
             }
             return;

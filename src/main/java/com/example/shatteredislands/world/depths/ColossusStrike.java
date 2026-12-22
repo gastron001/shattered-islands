@@ -769,7 +769,7 @@ public record ColossusStrike(int id, Kind kind, int limb, float x, float y, floa
     }
 
     /** Where it runs to, doomed: as far as it goes toward where it will lie, its edge at the arena's. */
-    private static Vec3 edge() {
+    static Vec3 edge() {
         return arenaMiddle(true).add(0, 0, BOUNCE);
     }
 

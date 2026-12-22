@@ -7,6 +7,7 @@ import com.example.shatteredislands.world.depths.ColossusStrike;
 import com.example.shatteredislands.world.depths.DepthsShape;
 import com.example.shatteredislands.world.depths.Descent;
 import com.example.shatteredislands.world.depths.DescentPayloads;
+import com.example.shatteredislands.world.depths.StormShape;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.shaders.FogShape;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -85,6 +86,7 @@ public final class DepthsView {
         middle = payload.middle().orElse(null);
         islandHeight = payload.island();
         CaveFront.forget();
+        RemainsView.clear();
         if (islandQuarters != payload.quarters()) {
             islandQuarters = payload.quarters();
             island = null;
@@ -145,7 +147,19 @@ public final class DepthsView {
     @SubscribeEvent
     static void onPlayerTick(net.neoforged.neoforge.event.tick.PlayerTickEvent.Pre event) {
         if (middle == null || DescentCutscene.active() || !(event.getEntity() instanceof LocalPlayer player)
-                || player != Minecraft.getInstance().player || player.isSpectator() || !Descent.inDepths(player.level(), player.getY())) {
+                || player != Minecraft.getInstance().player || player.isSpectator()) {
+            return;
+        }
+        if (ColossusFightView.fighting() && player.getAbilities().flying && !player.isCreative()) {
+            // Not in the fight, by whatever means (as Descent has it).
+            player.getAbilities().flying = false;
+            player.onUpdateAbilities();
+        }
+        if (StormView.on()) {
+            StormView.hold(player);
+            return;
+        }
+        if (!Descent.inDepths(player.level(), player.getY())) {
             return;
         }
         double dx = player.getX() - middle.getX() - 0.5, dz = player.getZ() - middle.getZ() - 0.5;
@@ -153,18 +167,22 @@ public final class DepthsView {
         boolean fighting = ColossusFightView.fighting(), outside = ColossusFightView.outside();
         Vec3 arena = ColossusStrike.arenaMiddle(outside);
         double past = fighting ? Math.hypot(dx - arena.x, dz - arena.z) - ColossusStrike.arenaBound(outside)
-                : DepthsShape.beyond(dx, dz, ColossusFightView.won());
+                : DepthsShape.beyond(dx, dz, ColossusFightView.won() || RemainsView.there());
+        StormShape remains = fighting ? null : RemainsView.shape();
+        boolean onWay = remains != null && remains.past(dx, dz) < past;
+        past = onWay ? remains.past(dx, dz) : past;
         Vec3 push = Vec3.ZERO;
         if (past > 0) {
-            Vec3 in = fighting ? new Vec3(arena.x - dx, 0, arena.z - dz).normalize()
+            Vec3 in = onWay ? remains.onWay(dx, dz).subtract(dx, 0, dz).normalize() : fighting ? new Vec3(arena.x - dx, 0, arena.z - dz).normalize()
                     : new Vec3(-dx, 0, Mth.clamp(dz, DepthsShape.LAIR_Z, 0) - dz).normalize();
             push = in.scale(Math.min(0.5, 0.1 + past * 0.12));
         }
+        push = push.add(HuntView.push(dx, dz));
         double high = player.getY() - (middle.getY() + (fighting ? 30 : 76));
         if (high > 0) {
             push = push.add(0, -Math.min(0.5, 0.1 + high * 0.1), 0);
         }
-        if (push != Vec3.ZERO) {
+        if (push.lengthSqr() > 0) {
             player.setDeltaMovement(player.getDeltaMovement().add(push));
         }
     }
@@ -175,11 +193,17 @@ public final class DepthsView {
     static void onFogColour(ViewportEvent.ComputeFogColor event) {
         if (active() && event.getCamera().getFluidInCamera() == FogType.NONE) {
             // Greyer in the dust of the colossus' landing.
-            float dust = RiseScene.dust((float) event.getPartialTick());
+            float dust = Math.max(RiseScene.dust((float) event.getPartialTick()), FallScene.dust((float) event.getPartialTick()));
             float[] grey = RiseScene.dustColour();
             event.setRed(Mth.lerp(dust, R, grey[0]));
             event.setGreen(Mth.lerp(dust, G, grey[1]));
             event.setBlue(Mth.lerp(dust, B, grey[2]));
+        } else if (FallScene.active() || StormView.on()) {
+            // Down through the clouds with the colossus: their colour, not the gold of the open sky, on what is in them.
+            float in = Mth.clamp((com.example.shatteredislands.world.FogFloor.TOP - (float) event.getCamera().getPosition().y) * 0.25f, 0, 1);
+            event.setRed(Mth.lerp(in, event.getRed(), 0.82f));
+            event.setGreen(Mth.lerp(in, event.getGreen(), 0.72f));
+            event.setBlue(Mth.lerp(in, event.getBlue(), 0.55f));
         }
     }
 
@@ -209,11 +233,18 @@ public final class DepthsView {
         double dx = camera.x - middle.getX() - 0.5, dz = camera.z - middle.getZ() - 0.5;
         double out = DepthsShape.fromMiddle(dx, dz) - DepthsShape.PLAZA;
         if (clearer > 0) {
-            out = Math.min(out, Math.hypot(dx, dz - DepthsShape.SECOND_Z) - (DepthsShape.SECOND_BOUND - 20));
+            out = Math.min(out, Math.hypot(dx, dz - DepthsShape.SECOND_Z) - (DepthsShape.SECOND_BOUND + 8));
+            // And where the storm has torn the city away.
+            StormShape torn = StormView.shape() != null ? StormView.shape() : RemainsView.shape();
+            if (torn != null) {
+                out = Math.min(out, torn.past(dx, dz) - 6);
+            }
         }
         float t = (float) Mth.clamp(out / (DepthsShape.BOUND - DepthsShape.PLAZA), 0, 1);
         float far = Mth.lerp(t * t * (3 - 2 * t), SIGHT + clearer, SIGHT_AT_BOUNDS + clearer * 0.5f);
-        return Mth.lerp(RiseScene.dust(partial), far, 2.5f);
+        // In the third phase it closes in a little, before the colossus.
+        far = HuntView.sight(partial, far, camera);
+        return Mth.lerp(Math.max(RiseScene.dust(partial), FallScene.dust(partial)), far, 2.5f);
     }
 
     /** The light down here for a block light and a sky light of 0 to 15: dim, ashen, whatever the hour; fires glow. */
@@ -259,6 +290,7 @@ public final class DepthsView {
         RenderSystem.depthMask(true);
         RenderSystem.disableBlend();
         eyes(event, camera, partial);
+        HuntView.renderLights(camera, partial);
     }
 
     /** The hole in the fog far above, golden, and a faint shaft of its light. */
@@ -472,6 +504,7 @@ public final class DepthsView {
         sight = -1;
         setEye(1);
         ColossusFightView.clear();
+        RemainsView.clear();
         CaveFront.forget();
     }
 }

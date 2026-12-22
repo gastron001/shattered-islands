@@ -150,7 +150,7 @@ public class RelicColossusModel extends HierarchicalModel<RelicColossus> {
         final float[] built;
         final float upperLength, middleLength, lowerLength;
         Vector3f foot, palm = DOWN;
-        float grip, laid;
+        float grip, laid, unfolded;
         boolean lost;
 
         Limb(ModelPart body, String name, float yaw, float[] built) {
@@ -190,6 +190,12 @@ public class RelicColossusModel extends HierarchicalModel<RelicColossus> {
     private final ModelPart root, colossus, body, eye, lid, hatch, module, cap;
     /** One of its magnetic manipulators, by itself: a rod, a little bigger than what one holds in a hand. */
     private final ModelPart rod;
+    /** What is left of it in the storm (StormView): the two halves of its ball, and the rams between them. */
+    public enum Husk { LOWER, UPPER, RAMS }
+
+    private final ModelPart[] husks;
+    /** Which of those is drawn, by itself; or null. */
+    private Husk huskOnly;
     /** How far the lid swings up and out, hinged at its top (radians). */
     private static final float LID_OPEN = 1.75f;
     /** How big the rod is drawn, of its pieces' size. */
@@ -223,6 +229,8 @@ public class RelicColossusModel extends HierarchicalModel<RelicColossus> {
     private static final float DISC_UP = 40, DISC_IN = 112, DISC_OUT = 272;
     /** Below 0, the whole model is drawn; else only its eye, open this far. */
     private float eyeOnly = -1;
+    /** The colour all of it is drawn in, if not its own. */
+    private int shade = -1;
     /** The light a layer of glow is drawn with (EyesLayer). */
     private static final int GLOW_LIGHT = 15728640;
 
@@ -233,7 +241,11 @@ public class RelicColossusModel extends HierarchicalModel<RelicColossus> {
         this.eye = body.getChild("eye");
         this.lid = body.getChild("vent").getChild("lid");
         this.rod = root.getChild("rod");
+        this.husks = new ModelPart[] {root.getChild("husk_lower"), root.getChild("husk_upper"), root.getChild("husk_rams")};
         rod.visible = false;
+        for (ModelPart husk : husks) {
+            husk.visible = false;
+        }
         rod.xScale = rod.yScale = rod.zScale = ROD_SCALE;
         this.hatch = body.getChild("hatch");
         this.module = body.getChild("module");
@@ -255,6 +267,11 @@ public class RelicColossusModel extends HierarchicalModel<RelicColossus> {
         eyeOnly = open;
     }
 
+    /** Draws it in that colour from now on; -1 for its own. */
+    void setShade(int shade) {
+        this.shade = shade;
+    }
+
     void showEye(boolean show) {
         eye.visible = show;
     }
@@ -263,12 +280,16 @@ public class RelicColossusModel extends HierarchicalModel<RelicColossus> {
     public void renderToBuffer(PoseStack pose, VertexConsumer buffer, int light, int overlay, int colour) {
         // Never red, however much it is hurt.
         overlay = OverlayTexture.NO_OVERLAY;
-        if (manipulatorOnly) {
+        if (shade != -1) {
+            colour = shade;
+        }
+        if (manipulatorOnly || huskOnly != null) {
+            ModelPart only = huskOnly != null ? husks[huskOnly.ordinal()] : rod;
             pose.pushPose();
             root.translateAndRotate(pose);
-            rod.visible = true;
-            rod.render(pose, buffer, light, overlay, colour);
-            rod.visible = false;
+            only.visible = true;
+            only.render(pose, buffer, light, overlay, colour);
+            only.visible = false;
             pose.popPose();
             return;
         }
@@ -318,8 +339,17 @@ public class RelicColossusModel extends HierarchicalModel<RelicColossus> {
     @Override
     public void setupAnim(RelicColossus colossus, float limbSwing, float limbSwingAmount, float ageInTicks,
                           float netHeadYaw, float headPitch) {
+        if (manipulatorOnly || huskOnly != null) {
+            return;
+        }
         resetSpin();
         ColossusFightView.pose(this, colossus);
+    }
+
+    /** @param out how far the rams are out (blocks) */
+    void setHusk(Husk only, float out) {
+        huskOnly = only;
+        husks[Husk.RAMS.ordinal()].yScale = out / 4;
     }
 
     public void setLids(float open) {
@@ -356,6 +386,15 @@ public class RelicColossusModel extends HierarchicalModel<RelicColossus> {
         limbs[limb].palm = palm;
         limbs[limb].grip = grip;
         limbs[limb].laid = laid;
+        limbs[limb].unfolded = 0;
+    }
+
+    /**
+     * Straightens a limb from how {@link #setFoot} has it stand: every bone of it, and the claw, swings outward and up
+     * about the joint before it, at 1 pointing straight up over the hip.
+     */
+    public void setUnfolded(int limb, float unfolded) {
+        limbs[limb].unfolded = unfolded;
     }
 
     /**
@@ -505,6 +544,19 @@ public class RelicColossusModel extends HierarchicalModel<RelicColossus> {
         shin.lerp(new Vector3f(palm).mul(-190).add(foot).add(0, -70 * (1 - limb.laid), 0), level);
         Quaternionf down = turn(new Vector3f(0, 1, 0), side);
         Quaternionf hand = turn(palm, new Vector3f(side).mul(1 - level).add(0, -level, 0));
+        // The forearm may go another way than the rest of the limb.
+        Vector3f ahead = new Vector3f(foot.x - shin.x, 0, foot.z - shin.z);
+        Vector3f lowerSide = ahead.length() > 4 ? ahead.normalize() : side;
+        if (limb.unfolded > 0) {
+            Vector3f upperBone = unfold(new Vector3f(knee).sub(hip), side, limb.unfolded, limb.upperLength);
+            Vector3f middleBone = unfold(new Vector3f(shin).sub(knee), side, limb.unfolded, limb.middleLength);
+            Vector3f lowerBone = unfold(new Vector3f(foot).sub(shin), side, limb.unfolded, limb.lowerLength);
+            knee = upperBone.add(hip);
+            shin = middleBone.add(knee);
+            foot = lowerBone.add(shin);
+            float a = (float) Math.PI * (1 - limb.unfolded);
+            hand = turn(new Vector3f(side).mul(sin(a)).add(0, -Mth.cos(a), 0), new Vector3f(side).mul(-Mth.cos(a)).add(0, -sin(a), 0));
+        }
 
         boolean shedding = shed > 0.001f;
         for (ModelPart armour : limb.armour) {
@@ -514,9 +566,7 @@ public class RelicColossusModel extends HierarchicalModel<RelicColossus> {
         Quaternionf middleTurn = telescope(limb.middle, limb.hood, limb.lower, knee, shin, side, -1, limb.middleLength, pose, buffer, light, overlay, colour);
         limb.hood.visible = !shedding;  // shown again by the telescope
         draw(limb.hood, knee, down, 0, 1, pose, buffer, light, overlay, colour);
-        // The forearm may go another way than the rest of the limb.
-        Vector3f ahead = new Vector3f(foot.x - shin.x, 0, foot.z - shin.z);
-        Quaternionf lowerTurn = telescope(limb.lower, limb.claw, null, shin, foot, ahead.length() > 4 ? ahead.normalize() : side, -1, limb.lowerLength,
+        Quaternionf lowerTurn = telescope(limb.lower, limb.claw, null, shin, foot, lowerSide, -1, limb.lowerLength,
                 pose, buffer, light, overlay, colour);
         if (shedding) {
             for (ModelPart armour : limb.armour) {
@@ -537,6 +587,16 @@ public class RelicColossusModel extends HierarchicalModel<RelicColossus> {
         for (ModelPart finger : limb.fingers) {
             finger.xRot = 0;
         }
+    }
+
+    /** A bone swung up, in the upright plane it lies in, and drawn in to its own length if it was drawn out: so far, 0 to 1. */
+    private static Vector3f unfold(Vector3f bone, Vector3f side, float s, float length) {
+        float whole = bone.length(), angle = (float) Math.atan2(bone.dot(side), -bone.y);
+        if (angle < -Math.PI / 2) {
+            angle += 2 * (float) Math.PI;  // pointing down and a little back: outward and up from there too
+        }
+        angle *= 1 - s;
+        return new Vector3f(side).mul(sin(angle)).add(0, -Mth.cos(angle), 0).mul(Mth.lerp(s, whole, Math.min(whole, length)));
     }
 
     /**
@@ -725,6 +785,7 @@ public class RelicColossusModel extends HierarchicalModel<RelicColossus> {
             eye(body.part);
             wreckage(body.part);
             rod(top);
+            husk(top);
 
             leg(body, LIMBS[0], ColossusStrike.LEG_YAW[2], false);
             leg(body, LIMBS[1], ColossusStrike.LEG_YAW[3], false);
@@ -774,6 +835,87 @@ public class RelicColossusModel extends HierarchicalModel<RelicColossus> {
             box(rod, Piece.HILT_GRIP, 3, 38, -2.5f);
             // On its side on the ground (an entity's model has its feet at y = 24).
             top.addOrReplaceChild("rod", rod, PartPose.offsetAndRotation(0, 24 - 9 * ROD_SCALE, 0, 0, 0, (float) Math.PI / 2));
+        }
+
+        /**
+         * What is left in the storm (measured as StormShape has it): its ball, opened along the middle into two halves,
+         * each clean and whole, with a rim of ribs where they part, the lower with a deck in it; and the rams that hold
+         * the one off the other. Each is a part of its own round the ball's middle, as the two move ({@link Husk}).
+         */
+        private void husk(PartDefinition top) {
+            float radius = (float) com.example.shatteredislands.world.depths.StormShape.SHELL * 16;
+            float deck = (float) (com.example.shatteredislands.world.depths.StormShape.CORE_Y - com.example.shatteredislands.world.depths.StormShape.DECK) * 16;
+            Vector3f down = new Vector3f(0, 1, 0);
+            PartDefinition[] halves = new PartDefinition[2];
+            for (int half = 0; half < 2; half++) {
+                PartDefinition part = halves[half] = top.addOrReplaceChild(half == 0 ? "husk_lower" : "husk_upper", CubeListBuilder.create(), PartPose.offset(0, 24, 0));
+                float way = half == 0 ? 1 : -1;
+                for (int ring = 0; ring < 7; ring++) {
+                    float a = rad(ring * 11.8f);
+                    int count = ring == 0 ? 1 : (int) Math.ceil(2 * Math.PI * radius * sin(a) / 40.5f);
+                    for (int i = 0; i < count; i++) {
+                        float around = (i + (ring % 2) * 0.5f) / count * 2 * (float) Math.PI;
+                        Vector3f out = new Vector3f(sin(a) * sin(around), way * cos(a), sin(a) * cos(around));
+                        Vector3f along = ring == 0 ? new Vector3f(1, 0, 0) : new Vector3f(out).mul(out.dot(down)).sub(down);
+                        Piece piece = ring == 6 ? i % 4 == 0 ? Piece.PLATE_GLYPH : Piece.PLATE_BRONZE : ring == 3 ? i % 2 == 0 ? Piece.PLATE_RUNE : Piece.PLATE_ALLOY
+                                : i % 4 == 1 ? Piece.PLATE_CIRCUIT : ring % 2 == 0 ? Piece.PLATE_ALLOY : Piece.PLATE_STONE;
+                        add(part, plate(piece), new Vector3f(out).mul(radius + (i % 2) * 0.6f), turn(along, out));
+                    }
+                }
+                // Where they part: a ring of ribs outside, one inside, and between them the edge, flat.
+                float edge = 46 * way;
+                for (int side = 0; side < 3; side++) {
+                    float r = side == 0 ? radius - 3 : side == 1 ? radius - 20 : radius - 8;
+                    int count = (int) Math.ceil(2 * Math.PI * r / 46);
+                    for (int i = 0; i < count; i++) {
+                        float around = (i + side * 0.5f) / count * 2 * (float) Math.PI;
+                        Vector3f out = new Vector3f(sin(around), 0, cos(around)), front = side == 0 ? out : side == 1 ? new Vector3f(out).negate() : new Vector3f(0, -way, 0);
+                        Vector3f at = new Vector3f(out).mul(r).add(0, edge + (side == 2 ? 4 * way : 0), 0);
+                        // A rib is wide along its x: along the ring.
+                        add(part, plate(Piece.RIB), at, turn(side == 2 ? out : new Vector3f(0, 1, 0), front));
+                    }
+                }
+                for (int rib = 0; rib < 8; rib++) {
+                    // Inside, ribs from the edge up to the pole.
+                    float around = (rib + 0.5f) / 8 * 2 * (float) Math.PI;
+                    for (int i = 0; i < 4; i++) {
+                        float a = rad(64 - i * 15.5f);
+                        Vector3f out = new Vector3f(sin(a) * sin(around), way * cos(a), sin(a) * cos(around));
+                        add(part, centred(Piece.GIRDER), new Vector3f(out).mul(radius - 9), turn(new Vector3f(out).mul(out.dot(down)).sub(down), out));
+                    }
+                }
+            }
+            // The deck: plates laid flat, their fronts up.
+            for (int ring = 0; ring < 5; ring++) {
+                float r = ring * 36.5f;
+                int count = ring == 0 ? 1 : (int) Math.ceil(2 * Math.PI * r / 38);
+                for (int i = 0; i < count; i++) {
+                    float around = (float) i / count * 2 * (float) Math.PI + ring;
+                    Vector3f side = new Vector3f(sin(around), 0, cos(around));
+                    Piece piece = i % 7 == 3 ? Piece.PLATE_CIRCUIT : i % 5 == 2 ? Piece.PLATE_VENT : (i + ring) % 3 == 0 ? Piece.PLATE_STONE : Piece.PLATE_ALLOY;
+                    add(halves[0], plate(piece), new Vector3f(side).mul(r).add(0, deck + 5 - ring * 0.25f - (i % 3) * 0.08f, 0), turn(side, new Vector3f(0, -1, 0)));
+                }
+            }
+            // What held the core from above: a column down from the pole, and three talons spread from its end.
+            for (int i = 0; i < 2; i++) {
+                add(halves[1], centred(Piece.COLUMN), new Vector3f(0, -radius + 30 + i * 46, 0), new Quaternionf());
+            }
+            add(halves[1], centred(Piece.COLLAR), new Vector3f(0, -radius + 54, 0), new Quaternionf());
+            add(halves[1], centred(Piece.JOINT), new Vector3f(0, -radius + 108, 0), new Quaternionf());
+            for (int i = 0; i < 3; i++) {
+                float around = i / 3f * 2 * (float) Math.PI;
+                Vector3f side = new Vector3f(sin(around), 0, cos(around));
+                add(halves[1], centred(Piece.TALON), new Vector3f(side).mul(24).add(0, -radius + 138, 0), turn(new Vector3f(side).mul(0.35f).add(0, 1, 0), side));
+            }
+            // The rams, from the lower edge up (stretched as far as they are out: see #setHusk).
+            PartDefinition rams = top.addOrReplaceChild("husk_rams", CubeListBuilder.create(), PartPose.offset(0, 24 + 52, 0));
+            for (int i = 0; i < 4; i++) {
+                float around = rad(45 + i * 90);
+                Vector3f side = new Vector3f(sin(around), 0, cos(around));
+                add(rams, centred(Piece.PISTON), new Vector3f(side).mul(radius - 12).add(0, -32, 0), new Quaternionf());
+                add(halves[0], centred(Piece.GIRDER), new Vector3f(side).mul(radius - 12).add(0, 44, 0), new Quaternionf());
+                add(halves[1], centred(Piece.GIRDER), new Vector3f(side).mul(radius - 12).add(0, -44, 0), new Quaternionf());
+            }
         }
 
         /**

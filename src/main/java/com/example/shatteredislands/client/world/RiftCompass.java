@@ -23,7 +23,7 @@ import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 /**
  * Where a plain compass leads in the Shattered Islands: to the central rift (RiftTravel), until the static spot
  * has appeared (StaticSpot); from then on to the spot, the way down to the colossus (depths/Descent), for as long
- * as this player has not beaten it, and after that back to the rift. Elsewhere, and lodestone compasses
+ * as this player has not beaten it, and after that back to the rift, until it has rebuilt itself. Elsewhere, and lodestone compasses
  * everywhere, as in vanilla.
  */
 @EventBusSubscriber(modid = ShatteredIslands.MOD_ID, value = Dist.CLIENT)
@@ -41,6 +41,11 @@ public final class RiftCompass {
 
     public static void beaten(boolean value) {
         beaten = value;
+    }
+
+    /** Whether the colossus is broken, for this player, and nothing to be heard of it (ArenaGrind). */
+    static boolean beaten() {
+        return beaten;
     }
 
     @SubscribeEvent

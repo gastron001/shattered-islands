@@ -48,6 +48,8 @@ public final class Library extends SavedData {
     private static final int HINT_TICKS = 20;
     private static final String SPELL_TAG = "note_spell", OLD_SPELL_TAG = "spell";
     private final TreeSet<Integer> volumes = new TreeSet<>();
+    /** Those that someone in this world has read to the end (Discovery#bookDone). */
+    private final TreeSet<Integer> finished = new TreeSet<>();
     /** How long the spell has worked, up to {@link #SPELL_TICKS}. */
     private int spell;
     /** Who has the note open now, while the spell is not done (not saved). */
@@ -60,6 +62,9 @@ public final class Library extends SavedData {
         for (int volume : tag.getIntArray("volumes")) {
             library.volumes.add(volume);
         }
+        for (int volume : tag.getIntArray("finished")) {
+            library.finished.add(volume);
+        }
         // Earlier versions: a shorter spell (done at 100 ticks), or none kept: then, if the note was found, it is done.
         library.spell = tag.contains(SPELL_TAG) ? tag.getInt(SPELL_TAG)
                 : tag.contains(OLD_SPELL_TAG) ? (tag.getInt(OLD_SPELL_TAG) >= 100 ? SPELL_TICKS : 0)
@@ -70,6 +75,7 @@ public final class Library extends SavedData {
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.putIntArray("volumes", new ArrayList<>(volumes));
+        tag.putIntArray("finished", new ArrayList<>(finished));
         tag.putInt(SPELL_TAG, spell);
         return tag;
     }
@@ -81,6 +87,19 @@ public final class Library extends SavedData {
     /** Whether anyone on this server has found this volume. */
     public static boolean has(MinecraftServer server, int volume) {
         return of(server).volumes.contains(volume);
+    }
+
+    /** Someone has read this volume to its end. */
+    static void finish(MinecraftServer server, int volume) {
+        Library library = of(server);
+        if (library.finished.add(volume)) {
+            library.setDirty();
+        }
+    }
+
+    /** How many of the books (Lore#BOOKS: not the legend, and the note goes without saying) someone in this world has read to the end. */
+    public static int finished(MinecraftServer server) {
+        return of(server).finished.size();
     }
 
     /** Whether the books can be read on this server by now. */

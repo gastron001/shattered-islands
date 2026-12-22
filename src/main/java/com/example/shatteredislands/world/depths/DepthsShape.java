@@ -302,6 +302,53 @@ public final class DepthsShape {
         }
     }
 
+    // ---- Torn away by the storm ----
+
+    /** Which part of the arena something is done to. */
+    public interface Part {
+        boolean has(int x, int z);
+    }
+
+    /**
+     * What the storm of the fight's last phase does to the city where it rises ({@code part}, round x0, z0, and the
+     * way there from the arena): nothing is left standing over the bare ground. From its middle outward, so that it is
+     * seen to eat its way through.
+     */
+    public static void torn(Sink sink, Part part, int x0, int z0) {
+        java.util.List<int[]> all = new java.util.ArrayList<>();
+        arena((x, y, z, material) -> {
+            if (y >= 0 && part.has(x, z)) {
+                all.add(new int[] {x, y, z, Material.AIR.ordinal()});
+            }
+        });
+        for (int x = -GROUND; x <= GROUND; x++) {
+            for (int z = CLIFF_FRONT; z <= GROUND; z++) {
+                if (!part.has(x, z)) {
+                    continue;
+                }
+                double pick = hash(71, x, 0, z), worn = noise(72, x / 5.0, z / 5.0);
+                all.add(new int[] {x, -1, z, (pick > 0.985 ? Material.EMBERS : worn < 0.35 ? Material.SCORCHED : worn < 0.55 ? Material.GRAVEL
+                        : worn < 0.7 ? Material.TUFF : Material.EARTH).ordinal()});
+                // What the landing before may have strewn there.
+                all.add(new int[] {x, 0, z, Material.AIR.ordinal()});
+            }
+        }
+        all.sort(java.util.Comparator.comparingInt(at -> (int) Math.hypot(at[0] - x0, at[2] - z0)));
+        Material[] materials = Material.values();
+        all.forEach(at -> sink.put(at[0], at[1], at[2], materials[at[3]]));
+    }
+
+    /** All of that as it was before, the arena flattened. */
+    public static void mended(Sink sink, Part part) {
+        Sink there = (x, y, z, material) -> {
+            if (part.has(x, z)) {
+                sink.put(x, y, z, material);
+            }
+        };
+        arena(there);
+        flattened(there);
+    }
+
     /** Whether the landing flattens anything there. */
     private static boolean flattens(int x, int z) {
         return Math.hypot(x, z - SECOND_Z) <= FLAT && z > cliffFront(x) + 3 && fromMiddle(x, z) <= GROUND;

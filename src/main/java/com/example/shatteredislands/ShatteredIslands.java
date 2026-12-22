@@ -78,6 +78,7 @@ public class ShatteredIslands {
         Refining.register(modBus);
         Lore.register(modBus);
         LandmarkBlocks.register(modBus);
+        com.example.shatteredislands.world.depths.DepthsItems.register(modBus);
         Wings.register(modBus);
         SwordRifts.register(modBus);
         CloudCharm.register(modBus);
@@ -187,6 +188,22 @@ public class ShatteredIslands {
                 (payload, context) -> com.example.shatteredislands.client.depths.DeathScene.dying(payload));
         event.registrar("1").playToClient(DescentPayloads.Beaten.TYPE, DescentPayloads.Beaten.STREAM_CODEC,
                 (payload, context) -> com.example.shatteredislands.client.world.RiftCompass.beaten(payload.beaten()));
+        event.registrar("1").playToClient(DescentPayloads.Hunt.TYPE, DescentPayloads.Hunt.STREAM_CODEC,
+                (payload, context) -> com.example.shatteredislands.client.depths.HuntView.strike(payload.strike()));
+        event.registrar("1").playToClient(DescentPayloads.Moves.TYPE, DescentPayloads.Moves.STREAM_CODEC,
+                (payload, context) -> com.example.shatteredislands.client.depths.HuntView.moves(payload.place()));
+        event.registrar("1").playToClient(DescentPayloads.Grip.TYPE, DescentPayloads.Grip.STREAM_CODEC,
+                (payload, context) -> com.example.shatteredislands.client.depths.HuntView.grip(payload));
+        event.registrar("1").playToClient(DescentPayloads.Volley.TYPE, DescentPayloads.Volley.STREAM_CODEC,
+                (payload, context) -> com.example.shatteredislands.client.depths.HuntView.volley(payload));
+        event.registrar("1").playToClient(DescentPayloads.Arrived.TYPE, DescentPayloads.Arrived.STREAM_CODEC,
+                (payload, context) -> com.example.shatteredislands.client.depths.HuntView.arrived(payload));
+        event.registrar("1").playToClient(DescentPayloads.Crumbles.TYPE, DescentPayloads.Crumbles.STREAM_CODEC,
+                (payload, context) -> com.example.shatteredislands.client.depths.StormView.crumbles(payload));
+        event.registrar("1").playToClient(DescentPayloads.Remains.TYPE, DescentPayloads.Remains.STREAM_CODEC,
+                (payload, context) -> com.example.shatteredislands.client.depths.RemainsView.lies(payload));
+        event.registrar("1").playToClient(DescentPayloads.Storm.TYPE, DescentPayloads.Storm.STREAM_CODEC,
+                (payload, context) -> com.example.shatteredislands.client.depths.StormView.storm(payload));
         event.registrar("1").playToServer(DescentPayloads.Tell.TYPE, DescentPayloads.Tell.STREAM_CODEC,
                 (payload, context) -> {
                     if (context.player() instanceof net.minecraft.server.level.ServerPlayer player) {

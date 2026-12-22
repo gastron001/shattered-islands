@@ -173,7 +173,7 @@ public final class RiseScene {
     }
 
     /** The dust as it is seen with the eyes in it: thick all over, billowing in darker and lighter bands that drift past. */
-    private static void dustOver(GuiGraphics graphics, float thick, double t) {
+    static void dustOver(GuiGraphics graphics, float thick, double t) {
         if (thick <= 0.003f) {
             return;
         }

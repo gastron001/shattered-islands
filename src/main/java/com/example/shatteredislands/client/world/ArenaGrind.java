@@ -20,7 +20,8 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
  * Once the static spot has appeared (StaticSpot), metal grinds now and then far below it, where the colossus
  * waits: within {@link #REACH} blocks of it (sideways), at random times, the nearer the louder. Each sound
  * follows the player while it plays, always a few blocks off toward the spot, so it keeps coming from there
- * however they move or turn; right over the spot it comes from below. Not heard down in an arena itself.
+ * however they move or turn; right over the spot it comes from below. Not heard down in an arena
+ * itself, nor by who has beaten the colossus, until that has rebuilt itself (Descent).
  */
 @EventBusSubscriber(modid = ShatteredIslands.MOD_ID, value = Dist.CLIENT)
 public final class ArenaGrind extends AbstractTickableSoundInstance {
@@ -61,7 +62,7 @@ public final class ArenaGrind extends AbstractTickableSoundInstance {
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;
         Vec3 spot = StaticSpotClient.middle();
-        if (player == null || minecraft.level == null || spot == null
+        if (player == null || minecraft.level == null || spot == null || RiftCompass.beaten()
                 || !minecraft.level.dimension().equals(ShatteredIslands.DIMENSION) || DepthsView.active()
                 || com.example.shatteredislands.client.depths.ColossusFightView.about()) {
             return false;
@@ -89,7 +90,7 @@ public final class ArenaGrind extends AbstractTickableSoundInstance {
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;
         Vec3 spot = StaticSpotClient.middle();
-        if (player == null || minecraft.level == null || minecraft.isPaused() || spot == null
+        if (player == null || minecraft.level == null || minecraft.isPaused() || spot == null || RiftCompass.beaten()
                 || !minecraft.level.dimension().equals(ShatteredIslands.DIMENSION) || DepthsView.active()
                 || com.example.shatteredislands.client.depths.ColossusFightView.about()) {
             wait = -1;

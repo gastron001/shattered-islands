@@ -2,17 +2,26 @@ package com.example.shatteredislands.world;
 
 import com.example.shatteredislands.ShatteredIslands;
 import com.example.shatteredislands.landmarks.Landmarks;
+import com.example.shatteredislands.lore.Library;
+import com.example.shatteredislands.lore.Lore;
+import com.example.shatteredislands.world.depths.Descent;
+import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -23,6 +32,12 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
 /**
  * The static spot: a round place in the fog sea of the Shattered Islands that stays where it is, found
  * once in a world at most, where the fog is not there. Its radius is {@link #MIN_RADIUS} to {@link #MAX_RADIUS} blocks, and its edge
@@ -31,13 +46,17 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * (see client/world/StaticSpotClient and VoidFog), but for those who jump from the broken bridge in its
  * middle (see depths/Descent).
  *
- * <p>It is set off by a trigger, for now only the operator command
- * {@code /shatteredislands static_spot trigger [x z]} (with x z, aimed there instead). That picks a random direction and a random distance
+ * <p>It appears by itself once someone in the world has read each of the books to its end (Library#finished; the
+ * legend does not count), and there have been players in the Shattered Islands for {@link #DAYS} days in all; then at
+ * most {@link #WITHIN} blocks past the farthest landmark, where nothing has been generated yet. Everyone feels it who
+ * is there then, or once they come there for the first time after ({@link #feel}).
+ *
+ * <p>Or it is set off by the operator command {@code /shatteredislands static_spot trigger [x z]} (with x z, aimed there
+ * instead): then it appears at once, or if it is there already, only lets everyone feel it again; {@code ... status} tells how far the world has come. That picks a random direction and a random distance
  * between the farthest landmark island (the farthest builds of the world, see Landmarks) and the world
  * border. If any chunk under it has been generated already, it moves outward, a chunk at a time, to
  * the nearest place where none has; if that would take it past the border, it looks inward instead.
- * It then waits there, and appears when that place is first generated, as part of the world's
- * generation. Once triggered, it is never placed again in that world.
+ * (In worlds from before, one may still wait there, to appear when that place is first generated.) Once triggered, it is never placed again in that world.
  */
 public final class StaticSpot extends SavedData {
     public static final double MIN_RADIUS = 40, MAX_RADIUS = 70, WOBBLE = 10;
@@ -47,6 +66,15 @@ public final class StaticSpot extends SavedData {
     private static final double STEP = 16;
     /** Most places tried along one direction before giving up on it, and most random directions tried. */
     private static final int MAX_STEPS = 20000, DIRECTIONS = 64;
+    /** The days there must have been someone in the Shattered Islands before it appears by itself. */
+    private static final int DAYS = 30;
+    private static final long PRESENT = (long) DAYS * Level.TICKS_PER_DAY;
+    /** How far past the farthest landmark it appears by itself at most: a compass must be able to lead there. */
+    private static final double WITHIN = 5000;
+    /** How long to wait after finding no place for it (ticks). */
+    private static final int LOOKS_AGAIN = 6000;
+    /** Ticks till one feels watched: right as it appears; once one has come there later; and from then till one feels drawn there. */
+    private static final int FEELS_NOW = 60, FEELS_LATER = 30 * 20, FEELS_MORE = 15 * 20;
 
     private enum State { NONE, WAITING, APPEARED }
 
@@ -54,6 +82,16 @@ public final class StaticSpot extends SavedData {
     private int x, z;
     private double baseRadius;
     private long seed;
+    /** How long there have been players in the Shattered Islands, by the world's clock (ticks, up to {@link #PRESENT}). */
+    private long present;
+    /** How many of the two things there are to feel ({@link #feel}) each player has felt. */
+    private final Map<UUID, Integer> felt = new HashMap<>();
+    // Not saved: how long each player there has waited for the next of them; and till a place is looked for again.
+    private final Map<UUID, Integer> waited = new HashMap<>();
+    private final DayClock clock = new DayClock();
+    /** Who is to feel it even if they have beaten the colossus (see {@link #feelAgain}). */
+    private final Set<UUID> anew = new HashSet<>();
+    private int looks;
 
     /**
      * How the spot fades in, for the whole server alike: it cannot be told apart from the fog until a
@@ -81,6 +119,11 @@ public final class StaticSpot extends SavedData {
         spot.z = tag.getInt("z");
         spot.baseRadius = tag.getDouble("radius");
         spot.seed = tag.getLong("seed");
+        spot.present = tag.getLong("present");
+        for (Tag each : tag.getList("felt", Tag.TAG_COMPOUND)) {
+            CompoundTag saved = (CompoundTag) each;
+            spot.felt.put(saved.getUUID("player"), saved.getInt("felt"));
+        }
         return spot;
     }
 
@@ -91,6 +134,15 @@ public final class StaticSpot extends SavedData {
         tag.putInt("z", z);
         tag.putDouble("radius", baseRadius);
         tag.putLong("seed", seed);
+        tag.putLong("present", present);
+        ListTag savedFelt = new ListTag();
+        felt.forEach((player, much) -> {
+            CompoundTag saved = new CompoundTag();
+            saved.putUUID("player", player);
+            saved.putInt("felt", much);
+            savedFelt.add(saved);
+        });
+        tag.put("felt", savedFelt);
         return tag;
     }
 
@@ -107,6 +159,7 @@ public final class StaticSpot extends SavedData {
         event.getDispatcher().register(Commands.literal(ShatteredIslands.MOD_ID)
                 .then(Commands.literal("static_spot")
                         .requires(source -> source.hasPermission(2))
+                        .then(Commands.literal("status").executes(context -> status(context.getSource())))
                         .then(Commands.literal("trigger")
                                 .executes(context -> trigger(context.getSource(), null))
                                 .then(Commands.argument("position", net.minecraft.commands.arguments.coordinates.ColumnPosArgument.columnPos())
@@ -114,8 +167,21 @@ public final class StaticSpot extends SavedData {
                                                 net.minecraft.commands.arguments.coordinates.ColumnPosArgument.getColumnPos(context, "position")))))));
     }
 
+    private static int status(CommandSourceStack source) {
+        ServerLevel sky = source.getServer().getLevel(ShatteredIslands.DIMENSION);
+        if (sky == null) {
+            source.sendFailure(Component.translatable("shatteredislands.landmarks.none"));
+            return 0;
+        }
+        StaticSpot spot = get(sky);
+        source.sendSuccess(() -> spot.state == State.APPEARED ? Component.translatable("shatteredislands.static_spot.appeared", spot.x, spot.z)
+                : Component.translatable("shatteredislands.static_spot.status", Library.finished(source.getServer()), Lore.BOOKS.size(),
+                        String.format(java.util.Locale.ROOT, "%.1f", spot.present / (double) Level.TICKS_PER_DAY), DAYS), false);
+        return 1;
+    }
+
     /**
-     * The trigger: places the spot, to appear when its place is generated. With a position, it is
+     * The trigger: places the spot, and it appears. With a position, it is
      * meant to go there instead of somewhere at random: in that direction, at that distance as far as
      * the landmarks and the border allow, and moved like any other if that place has been generated.
      */
@@ -127,15 +193,31 @@ public final class StaticSpot extends SavedData {
             return 0;
         }
         StaticSpot spot = get(sky);
-        if (spot.state == State.WAITING) {
-            source.sendFailure(Component.translatable("shatteredislands.static_spot.waiting", spot.x, spot.z));
-            return 0;
-        }
         if (spot.state == State.APPEARED) {
-            source.sendFailure(Component.translatable("shatteredislands.static_spot.appeared", spot.x, spot.z));
-            return 0;
+            // There is only one; but what there is to feel of it can be felt again.
+            spot.feelAgain(sky);
+            source.sendSuccess(() -> Component.translatable("shatteredislands.static_spot.again", spot.x, spot.z), true);
+            return 1;
         }
 
+        if (spot.state == State.NONE && !spot.place(sky, aim, Double.MAX_VALUE)) {
+            source.sendFailure(Component.translatable("shatteredislands.static_spot.no_room"));
+            return 0;
+        }
+        spot.appear(sky);
+        spot.feelAgain(sky);
+        int x = spot.x, z = spot.z, radius = (int) Math.round(spot.baseRadius);
+        source.sendSuccess(() -> Component.translatable("shatteredislands.static_spot.triggered", x, z, radius), true);
+        return 1;
+    }
+
+    /**
+     * Finds a place for the spot, where it then waits.
+     *
+     * @param within how far past the farthest landmark it may be
+     * @return false if there is none
+     */
+    private boolean place(ServerLevel sky, net.minecraft.server.level.ColumnPos aim, double within) {
         RandomSource random = sky.getRandom();
         double baseRadius = MIN_RADIUS + random.nextDouble() * (MAX_RADIUS - MIN_RADIUS);
         double reach = baseRadius + WOBBLE;
@@ -145,7 +227,7 @@ public final class StaticSpot extends SavedData {
         for (int attempt = 0; attempt < (aim == null ? DIRECTIONS : 1) && place == null; attempt++) {
             double angle = aim == null ? random.nextDouble() * Math.PI * 2 : Math.atan2(aim.z(), aim.x());
             double dirX = Math.cos(angle), dirZ = Math.sin(angle);
-            double farthest = borderReach(sky.getWorldBorder(), dirX, dirZ) - reach - BORDER_MARGIN;
+            double farthest = Math.min(borderReach(sky.getWorldBorder(), dirX, dirZ) - reach - BORDER_MARGIN, nearest + within);
             if (farthest < nearest) {
                 continue;
             }
@@ -157,19 +239,15 @@ public final class StaticSpot extends SavedData {
             }
         }
         if (place == null) {
-            source.sendFailure(Component.translatable("shatteredislands.static_spot.no_room"));
-            return 0;
+            return false;
         }
-
-        spot.state = State.WAITING;
-        spot.x = (int) Math.round(place[0]);
-        spot.z = (int) Math.round(place[1]);
-        spot.baseRadius = baseRadius;
-        spot.seed = random.nextLong();
-        spot.setDirty();
-        int x = spot.x, z = spot.z, radius = (int) Math.round(baseRadius);
-        source.sendSuccess(() -> Component.translatable("shatteredislands.static_spot.triggered", x, z, radius), true);
-        return 1;
+        state = State.WAITING;
+        x = (int) Math.round(place[0]);
+        z = (int) Math.round(place[1]);
+        this.baseRadius = baseRadius;
+        seed = random.nextLong();
+        setDirty();
+        return true;
     }
 
     /**
@@ -263,9 +341,69 @@ public final class StaticSpot extends SavedData {
                 || !touches(chunk.getPos().x, chunk.getPos().z, spot.x, spot.z, spot.baseRadius + WOBBLE)) {
             return;
         }
-        spot.state = State.APPEARED;
-        spot.setDirty();
-        PacketDistributor.sendToAllPlayers(spot.payload());
+        spot.appear(level);
+    }
+
+    /** It is there from now on. Whoever is in the Shattered Islands feels it soon; whoever comes there later, a while after that. */
+    private void appear(ServerLevel sky) {
+        state = State.APPEARED;
+        setDirty();
+        PacketDistributor.sendToAllPlayers(payload());
+        sky.players().forEach(player -> waited.put(player.getUUID(), FEELS_LATER - FEELS_NOW));
+    }
+
+    /** For the command: everyone feels it anew, those who have beaten the colossus as well. */
+    private void feelAgain(ServerLevel sky) {
+        felt.clear();
+        waited.clear();
+        setDirty();
+        sky.getServer().getPlayerList().getPlayers().forEach(player -> anew.add(player.getUUID()));
+        sky.players().forEach(player -> waited.put(player.getUUID(), FEELS_LATER - FEELS_NOW));
+    }
+
+    /** While it has not appeared: whether the time has come (see above). */
+    private void ripen(ServerLevel sky, long passed) {
+        if (sky.players().isEmpty()) {
+            return;
+        }
+        if (present < PRESENT) {
+            present = Math.min(PRESENT, present + passed);
+            setDirty();
+        }
+        if (present < PRESENT || Library.finished(sky.getServer()) < Lore.BOOKS.size() || --looks > 0) {
+            return;
+        }
+        if (state == State.NONE && !place(sky, null, WITHIN)) {
+            looks = LOOKS_AGAIN;
+            com.mojang.logging.LogUtils.getLogger().warn("Shattered Islands: no place left for the static spot that has never been generated");
+            return;
+        }
+        appear(sky);
+    }
+
+    /** What a player feels of it, once each: that they are watched; and a little later that something draws them there. */
+    private void feel(ServerLevel sky) {
+        waited.keySet().removeIf(id -> !(sky.getPlayerByUUID(id) instanceof ServerPlayer));
+        for (ServerPlayer player : sky.players()) {
+            UUID id = player.getUUID();
+            int much = felt.getOrDefault(id, 0);
+            if (much >= 2 || player.isSpectator() || !player.isAlive() || Descent.has(player)) {
+                continue;
+            }
+            if (Descent.hasBeaten(player) && !anew.contains(id)) {
+                felt.put(id, 2);  // they know it well
+                setDirty();
+                continue;
+            }
+            if (waited.merge(id, 1, Integer::sum) < (much == 0 ? FEELS_LATER : FEELS_MORE)) {
+                continue;
+            }
+            waited.put(id, 0);
+            felt.put(id, much + 1);
+            setDirty();
+            player.displayClientMessage(Component.translatable("shatteredislands.static_spot.feel." + (much + 1)).withStyle(ChatFormatting.LIGHT_PURPLE, ChatFormatting.ITALIC), false);
+            player.playNotifySound(SoundEvents.AMBIENT_CAVE.value(), SoundSource.AMBIENT, 1, much == 0 ? 0.7f : 0.55f);
+        }
     }
 
     /** Works out how far open the spot is, from the nearest player, and tells the clients when it changes. */
@@ -275,9 +413,12 @@ public final class StaticSpot extends SavedData {
             return;
         }
         StaticSpot spot = get(sky);
+        long passed = spot.clock.passed(event.getServer());
         if (spot.state != State.APPEARED) {
+            spot.ripen(sky, passed);
             return;
         }
+        spot.feel(sky);
         if (spot.shape == null) {
             spot.shape = new Shape(spot.baseRadius, spot.seed);
         }

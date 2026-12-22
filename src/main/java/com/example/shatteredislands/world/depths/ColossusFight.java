@@ -55,13 +55,20 @@ import java.util.stream.IntStream;
  * drawn back in and shut away, the cooling over; three hits in all break it. Nothing else hurts it ({@link RelicColossus}).
  * The spin after that it does not survive: with nothing to cool it, it does not stop, but runs for the edge of the
  * arena nearest where it will lie, bursts against it, leaving one of its magnetic manipulators there, and is flung far
- * over it, past the end of the city, where the fog hides it. That is the end of it, for now.
+ * over it, past the end of the city, where the fog hides it.
+ *
+ * <p>The manipulator it left is all there is then; the player may take their time. Once they reach for it (right click)
+ * the third phase begins: rocks come out of the fog at them, and the thing comes to life in their hand (ColossusGrab, a
+ * cutscene). The rest is fought with it, against a colossus far out in the fog (ColossusHunt).
+ *
+ * <p>Beaten there, it sets about destroying itself and all round it, in a storm of rubble that reaches up over the fog
+ * (ColossusStorm). There its core can be taken; or, too late, all begins again where the third phase did.
  *
  * <p>Its blows go through armour, and take a share of the player's health, not so many hearts.
  */
 public final class ColossusFight {
     /** How many phases there are, and how long the first is: three minutes. */
-    static final int PHASES = 2;
+    static final int PHASES = 4;
     public static final int LENGTH = 3 * 60 * 20;
     /** Quiet before the first strike; and between strikes, at the start and near the end. */
     private static final int QUIET = 60, GAP_AT_FIRST = 40, GAP_AT_LAST = 14;
@@ -93,13 +100,18 @@ public final class ColossusFight {
      * until they are within {@link #TURN_DONE} of it.
      */
     private static final double TURN_FROM = Math.toRadians(70), TURN_STEP = Math.toRadians(40), TURN_DONE = Math.toRadians(20);
+    /** How many pieces of debris, sent back, end the third phase. */
+    public static final int HUNT_HITS = 30;
     /** How many hits break the cooling module. */
     public static final int MODULE_HITS = 3;
     /** How high the ball's middle is over its feet (blocks). */
     public static final double BALL = 226 / 16.0, SHELL = 7.4;
 
-    /** Striking out; having its say once the first phase is survived; coming out of its cave; the second phase. */
-    private enum Stage { FIGHTING, SPEAKING, RISING, SECOND }
+    /**
+     * Striking out; having its say once the first phase is survived; coming out of its cave; the second phase; flung
+     * away, its manipulator left lying; the player picking that up; the third phase; the storm.
+     */
+    private enum Stage { FIGHTING, SPEAKING, RISING, SECOND, LEFT, GRABBING, HUNT, STORM }
 
     private static final ResourceKey<DamageType> DAMAGE =
             ResourceKey.create(Registries.DAMAGE_TYPE, ResourceLocation.fromNamespaceAndPath(ShatteredIslands.MOD_ID, "colossus"));
@@ -114,10 +126,24 @@ public final class ColossusFight {
         }
     }
 
+    /** What the fight does to the arena's blocks (Descent). */
+    interface Ground {
+        /** The colossus has landed in the ruins. */
+        void flatten();
+
+        /** The storm rises there, and tears the city away. */
+        void tear(StormShape storm);
+
+        /** Time runs back: it stands again. */
+        void mend();
+
+        /** Whether the sky over there is free for the storm. */
+        boolean open(StormShape storm);
+    }
+
     private final ServerLevel sky;
     private final BlockPos middle;
-    /** What is done to the arena when the colossus lands in the ruins (Descent). */
-    private final Runnable flatten;
+    private final Ground ground;
     private final RandomSource random = RandomSource.create();
     private final List<Running> strikes = new ArrayList<>();
     private int survived, nextId, untilNext = QUIET, untilSwat, soft;
@@ -133,19 +159,40 @@ public final class ColossusFight {
     private Stance stance = Stance.LAIR;
     private int moduleHits, lastModuleHit = -1000, sinceSpin, spinAfter;
     private boolean wrecked;
+    /** The seed of the spin that was its last. */
+    private int doom;
+    /** The third phase: where the manipulator lies follows from this; what is clicked on for it; the hunt, once it is on. */
+    private int seed;
+    private Interaction manipulatorBox;
+    private ColossusHunt hunt;
+    /** The fourth phase, once it is on; and how the player was when the third began, for when it begins again. */
+    private ColossusStorm storm;
+    private float healthBefore;
     /** Who it fights, and with which colossus, as of the last tick. */
     private ServerPlayer player;
     private RelicColossus colossus;
 
-    ColossusFight(ServerLevel sky, BlockPos middle, ServerPlayer player, Runnable flatten) {
+    /** Whether it runs on a Sunheart instead of its own core. */
+    final boolean sunheart;
+
+    ColossusFight(ServerLevel sky, BlockPos middle, ServerPlayer player, boolean sunheart, Ground ground) {
+        this.sunheart = sunheart;
         this.sky = sky;
         this.middle = middle;
-        this.flatten = flatten;
+        this.ground = ground;
         PacketDistributor.sendToPlayer(player, new DescentPayloads.Fight(DescentPayloads.Fight.ON, LENGTH));
     }
 
-    /** For the command: goes on from where only {@code left} ticks are left of the phase; with 0, it is survived. */
+    /** For the command: goes on from where only {@code left} ticks are left of the phase; with 0, it is survived (or, in the third, won). */
     void skipTo(ServerPlayer player, int left) {
+        if (stage == Stage.HUNT && left == 0) {
+            hunt.end(player);
+            return;
+        }
+        if (stage == Stage.STORM) {
+            storm.end(player);
+            return;
+        }
         survived = Mth.clamp(LENGTH - left, 0, LENGTH);
         PacketDistributor.sendToPlayer(player, new DescentPayloads.Fight(DescentPayloads.Fight.TIME, LENGTH - survived));
     }
@@ -157,7 +204,51 @@ public final class ColossusFight {
 
     /** Whether the arena is the second phase's (from when it lands in the ruins). */
     boolean outside() {
-        return stage == Stage.SECOND || stage == Stage.RISING && stageTicks >= ColossusRise.LANDS;
+        return stage.compareTo(Stage.SECOND) >= 0 || stage == Stage.RISING && stageTicks >= ColossusRise.LANDS;
+    }
+
+    /** Whether the player is in the cutscene of picking up the manipulator: nothing hurts them then. */
+    boolean grabbing() {
+        return stage == Stage.GRABBING;
+    }
+
+    /** Whether nothing can hurt the player just now. */
+    boolean untouchable() {
+        return grabbing() || stage == Stage.STORM && storm.untouchable();
+    }
+
+    /** Whether the fourth phase is on: the player may go up out of the Depths then, and the storm holds them. */
+    boolean storming() {
+        return stage == Stage.STORM;
+    }
+
+    /** Whether the player has their hands full with the manipulator: nothing else can be used, nor is there any flying. */
+    boolean handsFull() {
+        return stage == Stage.GRABBING || stage == Stage.HUNT || stage == Stage.STORM && storm.handsFull();
+    }
+
+    /** Whether the player has its core: it is beaten, whatever comes now. */
+    boolean taken() {
+        return storm != null && storm.taken();
+    }
+
+    /** Where the storm rose, once it has. */
+    StormShape shape() {
+        return storm == null ? null : storm.shape();
+    }
+
+    /** Whether the storm could rise where it would stand. */
+    boolean open(HuntPlace place) {
+        return ground.open(StormShape.at(place));
+    }
+
+    boolean stopped() {
+        return stopped;
+    }
+
+    /** The arena's middle, in the world. */
+    Vec3 origin() {
+        return Vec3.atBottomCenterOf(middle);
     }
 
     /** Ends it, won or not. */
@@ -165,6 +256,13 @@ public final class ColossusFight {
         stopped = true;
         strikes.clear();
         moduleBox(null);
+        if (storm != null) {
+            storm.stop();
+        }
+        if (manipulatorBox != null) {
+            manipulatorBox.discard();
+            manipulatorBox = null;
+        }
     }
 
     /** For the command: straight to the colossus coming out of its cave. */
@@ -198,12 +296,173 @@ public final class ColossusFight {
         return stance.yaw() * Mth.RAD_TO_DEG;
     }
 
-    /** @return true once the colossus lies in the ruins: where the fight ends, for now */
+    // ---- The third phase ----
+
+    /** It is flung away: its manipulator lies there, to be picked up. */
+    private void leave(ServerPlayer player, int seed) {
+        this.seed = seed;
+        stage = Stage.LEFT;
+        stageTicks = 0;
+        strikes.clear();
+        PacketDistributor.sendToPlayer(player, new DescentPayloads.Fight(DescentPayloads.Fight.LEFT, seed));
+    }
+
+    /** While it lies there: a box to click on, kept there. */
+    private void offerManipulator() {
+        if (manipulatorBox == null || manipulatorBox.isRemoved()) {
+            manipulatorBox = box(origin().add(ColossusGrab.lies(seed)), 2.4, MANIPULATOR_TAG);
+        }
+    }
+
+    /** Someone has reached for the box round the manipulator: whether it was this fight's, and they are picking it up now. */
+    boolean manipulatorClicked(ServerPlayer player, net.minecraft.world.entity.Entity box) {
+        if (stage != Stage.LEFT || box != manipulatorBox || player != this.player || player.isSpectator()) {
+            return false;
+        }
+        grab(player);
+        return true;
+    }
+
+    /** For the command: straight to picking up the manipulator, the city flattened. */
+    void grabNow(ServerPlayer player) {
+        ground.flatten();
+        this.player = player;
+        seed = random.nextInt();
+        stance = Stance.standing(0, DepthsShape.THROWN_Z, Math.PI);
+        grab(player);
+    }
+
+    private void grab(ServerPlayer player) {
+        stage = Stage.GRABBING;
+        stageTicks = 0;
+        strikes.clear();
+        if (manipulatorBox != null) {
+            manipulatorBox.discard();
+            manipulatorBox = null;
+        }
+        Vec3 at = origin().add(ColossusGrab.stands(seed));
+        player.closeContainer();
+        player.stopRiding();
+        player.stopFallFlying();
+        player.teleportTo(sky, at.x, at.y, at.z, 0, 0);
+        player.setDeltaMovement(Vec3.ZERO);
+        PacketDistributor.sendToPlayer(player, new DescentPayloads.Fight(DescentPayloads.Fight.GRAB, seed));
+    }
+
+    private boolean tickThird(ServerPlayer player, RelicColossus colossus) {
+        if (colossus != null && !colossus.isHidden()) {
+            // Out of the way: the client draws it in the fog, or what shows of it.
+            Vec3 rests = restsAt();
+            colossus.moveTo(rests.x, rests.y, rests.z, restsFacing(), 0);
+            colossus.setHidden(true);
+        }
+        Vec3 at = watch(player);
+        stageTicks++;
+        if (stage == Stage.LEFT) {
+            offerManipulator();
+            return false;
+        }
+        if (stage == Stage.HUNT) {
+            if (hunt.tick(player, colossus, at, moving)) {
+                storm(player, StormShape.at(hunt.fell()));
+            }
+            return false;
+        }
+        if (stage == Stage.STORM) {
+            switch (storm.tick(player, colossus, at)) {
+                case WON -> {
+                    PacketDistributor.sendToPlayer(player, new DescentPayloads.Fight(DescentPayloads.Fight.DONE, 0));
+                    return true;
+                }
+                case AGAIN -> {
+                    // As it was when the third phase began.
+                    storm.stop();
+                    ColossusStorm.sweep(sky, middle, storm.shape());
+                    storm = null;
+                    Vec3 stands = origin().add(ColossusGrab.stands(seed));
+                    player.teleportTo(sky, stands.x, stands.y, stands.z, 0, 0);
+                    player.setDeltaMovement(Vec3.ZERO);
+                    player.setHealth(Math.max(player.getHealth(), healthBefore));
+                    hunt(player);
+                }
+                default -> { }
+            }
+            return false;
+        }
+        player.resetFallDistance();
+        ((ServerGamePacketListenerAccessor) player.connection).shatteredislands$setAboveGroundTickCount(0);
+        if (stageTicks >= ColossusGrab.LENGTH) {
+            hunt(player);
+        }
+        return false;
+    }
+
+    private void hunt(ServerPlayer player) {
+        stage = Stage.HUNT;
+        hunt = new ColossusHunt(this, random);
+        before = null;
+        healthBefore = player.getHealth();
+        PacketDistributor.sendToPlayer(player, new DescentPayloads.Fight(DescentPayloads.Fight.HUNT, ColossusHunt.HITS));
+    }
+
+    private void storm(ServerPlayer player, StormShape shape) {
+        stage = Stage.STORM;
+        stageTicks = 0;
+        hunt = null;
+        ground.tear(shape);
+        storm = new ColossusStorm(this, sky, middle, shape, player);
+    }
+
+    /** For the command: straight to the storm, the city flattened; or on to where only {@code left} ticks of it are left, if that is not below 0. */
+    void stormNow(ServerPlayer player, int left) {
+        ground.flatten();
+        this.player = player;
+        strikes.clear();
+        seed = random.nextInt();
+        healthBefore = player.getMaxHealth();
+        stance = Stance.standing(0, DepthsShape.THROWN_Z, Math.PI);
+        StormShape shape = StormShape.at(HuntPlace.FIRST);
+        Vec3 at = origin().add(0, 1, DepthsShape.SECOND_Z).subtract(shape.inward.scale(44));
+        player.stopRiding();
+        player.teleportTo(sky, at.x, at.y, at.z, 0, 0);
+        player.setDeltaMovement(Vec3.ZERO);
+        storm(player, shape);
+        if (left >= 0) {
+            storm.skipTo(player, left);
+        }
+    }
+
+    /** The storm has burst: while the player watches that, all of it is put back. */
+    void mend() {
+        ground.mend();
+    }
+
+    /** What the player has yet to be given for it all; empty if nothing. */
+    net.minecraft.world.item.ItemStack owed() {
+        return storm == null ? net.minecraft.world.item.ItemStack.EMPTY : storm.owed();
+    }
+
+    /** Someone has struck at a power node or the core, or reached for it: whether it was this fight's. */
+    boolean stormTouched(ServerPlayer player, net.minecraft.world.entity.Entity box, boolean struck) {
+        return stage == Stage.STORM && player == this.player && storm.touched(player, box, struck);
+    }
+
+    /** The player holds the manipulator on, or lets it go (from the client). */
+    void grip(ServerPlayer player, boolean hold) {
+        if (stage == Stage.HUNT) {
+            hunt.grip(player, hold);
+        }
+    }
+
+    /** @return true once the colossus is beaten for good: its core taken */
     boolean tick(ServerPlayer player, RelicColossus colossus) {
         this.player = player;
         this.colossus = colossus;
         if (stage == Stage.SECOND) {
             return tickSecond(player, colossus);
+        }
+        if (stage.compareTo(Stage.SECOND) > 0) {
+            return tickThird(player, colossus);
         }
         if (stage != Stage.FIGHTING) {
             return afterwards(player);
@@ -267,7 +526,10 @@ public final class ColossusFight {
                 it.remove();
                 if (running.strike.kind().body()) {
                     stance = running.strike.endStance();
-                    wrecked |= running.strike.doomed();
+                    if (running.strike.doomed()) {
+                        wrecked = true;
+                        doom = running.strike.seed();
+                    }
                 }
             }
         }
@@ -304,7 +566,7 @@ public final class ColossusFight {
         }
         if (stageTicks == ColossusRise.FLATTENS) {
             // Behind the dust.
-            flatten.run();
+            ground.flatten();
         }
         if (stageTicks >= ColossusRise.LENGTH) {
             stage = Stage.SECOND;
@@ -453,8 +715,8 @@ public final class ColossusFight {
         moduleBox(cooling());
         throwWhileSpinning(player, at);
         if (wrecked) {
-            PacketDistributor.sendToPlayer(player, new DescentPayloads.Fight(DescentPayloads.Fight.DONE, 0));
-            return true;
+            leave(player, doom);
+            return false;
         }
         untilNext--;
         if (player.isSpectator() || strikes.stream().anyMatch(running -> running.strike.kind().body()) || untilNext > 0) {
@@ -603,24 +865,36 @@ public final class ColossusFight {
         }
         Vec3 at = Vec3.atBottomCenterOf(middle).add(spin.strike.modulePoint(spin.time)).subtract(0, MODULE_BOX / 2, 0);
         if (moduleBox == null || moduleBox.isRemoved()) {
-            moduleBox = EntityType.INTERACTION.create(sky);
-            if (moduleBox == null) {
-                return;
-            }
-            net.minecraft.nbt.CompoundTag tag = moduleBox.saveWithoutId(new net.minecraft.nbt.CompoundTag());
-            tag.putFloat("width", (float) MODULE_BOX);
-            tag.putFloat("height", (float) MODULE_BOX);
-            moduleBox.load(tag);
-            moduleBox.addTag(MODULE_TAG);
-            moduleBox.setPos(at);
-            sky.addFreshEntity(moduleBox);
+            moduleBox = box(at, MODULE_BOX, MODULE_TAG);
         }
-        moduleBox.setPos(at);
+        if (moduleBox != null) {
+            moduleBox.setPos(at);
+        }
+    }
+
+    /** An invisible box to be struck or clicked on, its bottom's middle there, with that tag. */
+    Interaction box(Vec3 at, double size, String name) {
+        return box(sky, at, size, name);
+    }
+
+    static Interaction box(ServerLevel sky, Vec3 at, double size, String name) {
+        Interaction box = EntityType.INTERACTION.create(sky);
+        if (box == null) {
+            return null;
+        }
+        net.minecraft.nbt.CompoundTag tag = box.saveWithoutId(new net.minecraft.nbt.CompoundTag());
+        tag.putFloat("width", (float) size);
+        tag.putFloat("height", (float) size);
+        box.load(tag);
+        box.addTag(name);
+        box.setPos(at);
+        sky.addFreshEntity(box);
+        return box;
     }
 
     /** The size of the box round the module (blocks), and the tag it has. */
     private static final double MODULE_BOX = 3.2;
-    static final String MODULE_TAG = ShatteredIslands.MOD_ID + "_module";
+    static final String MODULE_TAG = ShatteredIslands.MOD_ID + "_module", MANIPULATOR_TAG = ShatteredIslands.MOD_ID + "_manipulator";
     private Interaction moduleBox;
 
     /** Someone has struck at the box round the module: whether it was this fight's. */
@@ -660,6 +934,7 @@ public final class ColossusFight {
         sky.playSound(null, module.x, module.y, module.z, SoundEvents.GLASS_BREAK, SoundSource.HOSTILE, 1.6f, 0.6f);
         if (broken) {
             // The next spin will be its last.
+            ColossusStorm.say(player, "cooling");
             sky.playSound(null, module.x, module.y, module.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 2.5f, 0.8f);
         }
         PacketDistributor.sendToPlayer(player, new DescentPayloads.Fight(DescentPayloads.Fight.MODULE, moduleHits));
@@ -793,7 +1068,7 @@ public final class ColossusFight {
         }
     }
 
-    private static Vec3 away(Vec3 at, double x, double z, double speed, double up) {
+    static Vec3 away(Vec3 at, double x, double z, double speed, double up) {
         Vec3 way = new Vec3(at.x - x, 0, at.z - z);
         way = way.lengthSqr() < 0.01 ? new Vec3(0, 0, 1) : way.normalize();
         return way.scale(speed).add(0, up, 0);
@@ -818,7 +1093,7 @@ public final class ColossusFight {
      * @param push  the speed it gives them; null for none
      * @return whether it can touch them at all
      */
-    private boolean hit(ServerPlayer player, RelicColossus colossus, float share, Vec3 push) {
+    boolean hit(ServerPlayer player, RelicColossus colossus, float share, Vec3 push) {
         // A blow from the second limb, or a second rock, counts as well as the first.
         player.invulnerableTime = Math.min(player.invulnerableTime, 10);
         player.hurt(damage(sky, colossus), share * player.getMaxHealth());

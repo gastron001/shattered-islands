@@ -150,11 +150,13 @@ public final class Wings {
         data.putInt(CHARGE_TAG, charge);
         // Flight is granted while there is charge, and taken back (only what the wings gave) when it runs out.
         boolean granted = data.getBoolean(FLIGHT_TAG);
-        if (charge > 0 && !granted) {
+        // None in the fight with the colossus (see Descent#grounds): given again after it.
+        boolean grounded = com.example.shatteredislands.world.depths.Descent.grounds(player);
+        if (charge > 0 && !granted && !grounded) {
             player.getAbilities().mayfly = true;
             data.putBoolean(FLIGHT_TAG, true);
             player.onUpdateAbilities();
-        } else if (charge == 0 && granted) {
+        } else if ((charge == 0 || grounded) && granted) {
             endFlight(player);
         }
         if (charge != before || player.tickCount % 20 == 0) {

@@ -19,7 +19,7 @@ public class RelicColossusRenderer extends MobRenderer<RelicColossus, RelicColos
     private static final ResourceLocation TEXTURE = texture("relic_colossus");
     public static final RenderType GLOW = RenderType.eyes(texture("relic_colossus_glow"));
 
-    private boolean eyeOnly;
+    private boolean eyeOnly, lightsOnly;
 
     public RelicColossusRenderer(EntityRendererProvider.Context context) {
         super(context, new RelicColossusModel(context.bakeLayer(RelicColossusModel.LAYER)), 8);
@@ -32,7 +32,7 @@ public class RelicColossusRenderer extends MobRenderer<RelicColossus, RelicColos
             @Override
             public void render(PoseStack pose, MultiBufferSource buffers, int light, RelicColossus colossus, float limbSwing,
                                float limbSwingAmount, float partialTick, float ageInTicks, float netHeadYaw, float headPitch) {
-                if (eyeOnly) {
+                if (eyeOnly || lightsOnly) {
                     return;
                 }
                 // In its cave the eye is drawn after the dark (see DepthsView).
@@ -50,7 +50,7 @@ public class RelicColossusRenderer extends MobRenderer<RelicColossus, RelicColos
 
     @Override
     protected RenderType getRenderType(RelicColossus colossus, boolean visible, boolean translucent, boolean glowing) {
-        return eyeOnly ? GLOW : super.getRenderType(colossus, visible, translucent, glowing);
+        return eyeOnly || lightsOnly ? GLOW : super.getRenderType(colossus, visible, translucent, glowing);
     }
 
     /** Draws only the eye's glow, its lids {@code open} from 0 to 1. */
@@ -65,15 +65,44 @@ public class RelicColossusRenderer extends MobRenderer<RelicColossus, RelicColos
         }
     }
 
+    /** Draws only what glows on it, the eye and the lines of light in its plates, in that shade (0xFFRRGGBB: white as they are, black none). */
+    public void renderLights(RelicColossus colossus, float partialTick, PoseStack pose, MultiBufferSource buffers, int shade) {
+        lightsOnly = true;
+        model.setShade(shade);
+        try {
+            render(colossus, colossus.getViewYRot(partialTick), partialTick, pose, buffers, LightTexture.FULL_BRIGHT);
+        } finally {
+            lightsOnly = false;
+            model.setShade(-1);
+        }
+    }
+
     /** Draws only the claw it has lost, lying where it fell (the pose stack turned as it lies). */
     public void renderManipulator(RelicColossus colossus, float partialTick, PoseStack pose, MultiBufferSource buffers, int light) {
+        model.setManipulatorOnly(true);
+        try {
+            renderPart(colossus, partialTick, pose, buffers, light);
+        } finally {
+            model.setManipulatorOnly(false);
+        }
+    }
+
+    /** Draws only a part of what is left of it in the storm, its ball's middle where the pose stack is; {@code out}: how far the rams are (blocks). */
+    public void renderHusk(RelicColossus colossus, RelicColossusModel.Husk part, float out, float partialTick, PoseStack pose, MultiBufferSource buffers, int light) {
+        model.setHusk(part, out);
+        try {
+            renderPart(colossus, partialTick, pose, buffers, light);
+        } finally {
+            model.setHusk(null, 4);
+        }
+    }
+
+    private void renderPart(RelicColossus colossus, float partialTick, PoseStack pose, MultiBufferSource buffers, int light) {
         float body = colossus.yBodyRot, bodyBefore = colossus.yBodyRotO;
         colossus.yBodyRot = colossus.yBodyRotO = 0;
-        model.setManipulatorOnly(true);
         try {
             render(colossus, 0, partialTick, pose, buffers, light);
         } finally {
-            model.setManipulatorOnly(false);
             colossus.yBodyRot = body;
             colossus.yBodyRotO = bodyBefore;
         }

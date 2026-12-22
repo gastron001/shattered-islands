@@ -4,6 +4,9 @@ import com.example.shatteredislands.ModEntities;
 import com.example.shatteredislands.ShatteredIslands;
 import com.example.shatteredislands.entity.RelicColossus;
 import com.example.shatteredislands.mixin.ServerGamePacketListenerAccessor;
+import com.example.shatteredislands.lore.Discovery;
+import com.example.shatteredislands.wings.Wings;
+import com.example.shatteredislands.world.DayClock;
 import com.example.shatteredislands.world.FogFloor;
 import com.example.shatteredislands.world.IslandChunkGenerator;
 import com.example.shatteredislands.world.StaticSpot;
@@ -21,7 +24,10 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
@@ -75,10 +81,14 @@ import java.util.concurrent.CompletableFuture;
  * the fog elsewhere, too far from each other to be seen or heard, and used again once free. They all
  * look the same. Arenas cannot be broken or built in (but in creative).
  *
- * <p>As soon as they have landed, the fight begins (ColossusFight), so far its first two phases. Once
+ * <p>As soon as they have landed, the fight begins (ColossusFight), in four phases. Once
  * they have come through them, the way out is back up from where they landed (before that, only dying, or
- * {@code /shatteredislands descent leave}). The colossus' leap into the ruins between the two flattens them round
- * where it lands, in that arena, for good; the second phase is fought there, and the first always on the plaza.
+ * {@code /shatteredislands descent leave}). Whoever comes down again after that finds nobody to fight, but what is left
+ * of the colossus, lying where it came down with them ({@link #beaten}). Given a core again, its own or a Sunheart, it
+ * rebuilds itself, for {@link #REBUILDS} days; then it is as it was, and so is the fight.
+ *
+ * <p> The colossus' leap into the ruins between the two flattens them round
+ * where it lands, in that arena, for good; the other phases are fought there, and the first always on the plaza.
  *
  * <p>Nobody dies down there, where nobody could go back for a grave: whoever is dealt a deadly blow goes
  * down, on one knee or on their back, a small rift opens under them and drops them on the island above, and
@@ -136,12 +146,8 @@ public final class Descent extends SavedData {
         boolean dark, away;
         /** Whether they have survived the fight, and the fight while it goes on (not saved: it starts over). */
         boolean survived;
-        /** Whether they have won the second phase, so that the ruins round where the colossus landed are open to them (not saved). */
-        boolean thrown;
-        /** Ticks since they won it: a while after, they are brought back up to the island. */
-        int sinceWon;
         ColossusFight fight;
-        /** Ticks to leave of the fight's phase, as the command said; {@link #RISE_NOW}: on to the second; otherwise below 0, it has not. */
+        /** Ticks to leave of the fight's phase, as the command said; {@link #RISE_NOW}, {@link #GRAB_NOW}: on to the second or third; otherwise below 0, it has not. */
         int skipTo = -1;
         /** When dying: of what (not saved; null for the colossus), and whether they went down on their back. */
         DamageSource killer;
@@ -158,10 +164,43 @@ public final class Descent extends SavedData {
      */
     private static final int ARENA_VERSION = 3;
 
+    /** What is left of a colossus: where, and the time till it has rebuilt itself (ticks); below 0 while it has no core. */
+    private static final class Wreck {
+        final StormShape at;
+        long rebuilds;
+        /** Whether the core it has been given is a Sunheart. */
+        boolean sunheart;
+
+        Wreck(StormShape at, long rebuilds) {
+            this.at = at;
+            this.rebuilds = rebuilds;
+        }
+
+        float built() {
+            return rebuilds < 0 ? 0 : 1 - rebuilds / (float) REBUILDS;
+        }
+
+        int days() {
+            return (int) ((rebuilds + Level.TICKS_PER_DAY - 1) / Level.TICKS_PER_DAY);
+        }
+    }
+
+    /** How long a colossus takes to rebuild itself once it has a core again: 50 days, by the world's clock (nights slept through count). */
+    private static final int REBUILD_DAYS = 50;
+    private static final long REBUILDS = (long) REBUILD_DAYS * Level.TICKS_PER_DAY;
+    /** Marks the box where a core can be put back in; and how big that is, and from how near one is told of it. */
+    private static final String SOCKET_TAG = ShatteredIslands.MOD_ID + "_colossus_socket";
+    private static final float SOCKET_BOX = 2.2f;
+    private static final double SOCKET_NEAR = 7;
+
     private static final class Slot {
         final BlockPos middle;
         boolean built;
         final int version;
+        /** Where the last phase's storm has torn its city away, till that is mended; null if nowhere. */
+        StormShape torn;
+        /** Whether nothing is in the way of a storm that rises there (not saved), by that place. */
+        final Map<Long, Boolean> open = new HashMap<>();
 
         Slot(BlockPos middle, boolean built, int version) {
             this.middle = middle;
@@ -182,11 +221,15 @@ public final class Descent extends SavedData {
     private boolean islandBuilt;
     private final List<Slot> slots = new ArrayList<>();
     private final Map<UUID, Session> sessions = new HashMap<>();
-    /** Who has beaten the colossus (for now: survived its fight); their compasses no longer lead to it. */
-    private final Set<UUID> beaten = new HashSet<>();
+    /** Who has beaten the colossus, and what is left of it in their arena; until that has rebuilt itself, their compasses do not lead to it, and they do not hear it. */
+    private final Map<UUID, Wreck> beaten = new HashMap<>();
+    /** Whose colossus runs on a Sunheart since it has rebuilt itself: that burns up as they beat it, and leaves them no core. */
+    private final Set<UUID> sunhearts = new HashSet<>();
     // Not saved.
+    private final DayClock clock = new DayClock();
     private Job islandJob;
-    private final Map<Integer, Job> slotJobs = new HashMap<>();
+    /** What is being done to the arenas' blocks, one thing after another. */
+    private final Map<Integer, java.util.ArrayDeque<Job>> slotJobs = new HashMap<>();
     private final Set<UUID> asked = new HashSet<>();
     /** Players to bring to the island once it is built (the visit command). */
     private final Set<UUID> visitors = new HashSet<>();
@@ -212,7 +255,9 @@ public final class Descent extends SavedData {
         }
         for (Tag each : tag.getList("slots", Tag.TAG_COMPOUND)) {
             CompoundTag slot = (CompoundTag) each;
-            descent.slots.add(new Slot(BlockPos.of(slot.getLong("middle")), slot.getBoolean("built"), slot.getInt("version")));
+            Slot loaded = new Slot(BlockPos.of(slot.getLong("middle")), slot.getBoolean("built"), slot.getInt("version"));
+            loaded.torn = slot.contains("torn_x") ? new StormShape(slot.getInt("torn_x"), slot.getInt("torn_z")) : null;
+            descent.slots.add(loaded);
         }
         for (Tag each : tag.getList("sessions", Tag.TAG_COMPOUND)) {
             CompoundTag saved = (CompoundTag) each;
@@ -228,7 +273,18 @@ public final class Descent extends SavedData {
             }
         }
         for (Tag each : tag.getList("beaten", Tag.TAG_INT_ARRAY)) {
-            descent.beaten.add(net.minecraft.nbt.NbtUtils.loadUUID(each));
+            // From before anything was left of it: where it would most likely have been.
+            descent.beaten.put(net.minecraft.nbt.NbtUtils.loadUUID(each), new Wreck(StormShape.at(HuntPlace.FIRST), -1));
+        }
+        for (Tag each : tag.getList("remains", Tag.TAG_COMPOUND)) {
+            CompoundTag saved = (CompoundTag) each;
+            Wreck wreck = new Wreck(new StormShape(saved.getInt("x"), saved.getInt("z")),
+                    saved.contains("rebuilds") ? saved.getLong("rebuilds") : -1);
+            wreck.sunheart = saved.getBoolean("sunheart");
+            descent.beaten.put(saved.getUUID("player"), wreck);
+        }
+        for (Tag each : tag.getList("sunhearts", Tag.TAG_INT_ARRAY)) {
+            descent.sunhearts.add(net.minecraft.nbt.NbtUtils.loadUUID(each));
         }
         return descent;
     }
@@ -246,6 +302,10 @@ public final class Descent extends SavedData {
             saved.putLong("middle", slot.middle.asLong());
             saved.putBoolean("built", slot.built);
             saved.putInt("version", slot.version);
+            if (slot.torn != null) {
+                saved.putInt("torn_x", slot.torn.x);
+                saved.putInt("torn_z", slot.torn.z);
+            }
             savedSlots.add(saved);
         }
         tag.put("slots", savedSlots);
@@ -262,8 +322,19 @@ public final class Descent extends SavedData {
         });
         tag.put("sessions", savedSessions);
         ListTag savedBeaten = new ListTag();
-        beaten.forEach(player -> savedBeaten.add(net.minecraft.nbt.NbtUtils.createUUID(player)));
-        tag.put("beaten", savedBeaten);
+        beaten.forEach((player, wreck) -> {
+            CompoundTag saved = new CompoundTag();
+            saved.putUUID("player", player);
+            saved.putInt("x", wreck.at.x);
+            saved.putInt("z", wreck.at.z);
+            saved.putLong("rebuilds", wreck.rebuilds);
+            saved.putBoolean("sunheart", wreck.sunheart);
+            savedBeaten.add(saved);
+        });
+        tag.put("remains", savedBeaten);
+        ListTag savedSunhearts = new ListTag();
+        sunhearts.forEach(player -> savedSunhearts.add(net.minecraft.nbt.NbtUtils.createUUID(player)));
+        tag.put("sunhearts", savedSunhearts);
         return tag;
     }
 
@@ -281,6 +352,18 @@ public final class Descent extends SavedData {
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, Descent::onDamage);
         NeoForge.EVENT_BUS.addListener(Descent::onEntityTick);
         NeoForge.EVENT_BUS.addListener(Descent::onAttack);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, Descent::onClickManipulator);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, Descent::onClickCore);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, Descent::onClickSocket);
+        NeoForge.EVENT_BUS.addListener((BlockEvent.BreakEvent event) -> keepStorm(event, event.getPlayer()));
+        NeoForge.EVENT_BUS.addListener((BlockEvent.EntityPlaceEvent event) -> keepStorm(event, event.getEntity()));
+        // With the manipulator in their hands, a player has none left for anything else.
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, (PlayerInteractEvent.EntityInteract event) -> handsFull(event, event.getEntity()));
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, (PlayerInteractEvent.EntityInteractSpecific event) -> handsFull(event, event.getEntity()));
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, (PlayerInteractEvent.RightClickBlock event) -> handsFull(event, event.getEntity()));
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, (PlayerInteractEvent.RightClickItem event) -> handsFull(event, event.getEntity()));
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, (PlayerInteractEvent.LeftClickBlock event) -> handsFull(event, event.getEntity()));
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, (net.neoforged.neoforge.event.entity.player.AttackEntityEvent event) -> handsFull(event, event.getEntity()));
         // The Depths stay as they are.
         NeoForge.EVENT_BUS.addListener((BlockEvent.BreakEvent event) -> keep(event, event.getLevel(), event.getPos(), event.getPlayer()));
         NeoForge.EVENT_BUS.addListener((BlockEvent.EntityPlaceEvent event) -> keep(event, event.getLevel(), event.getPos(), event.getEntity()));
@@ -301,6 +384,54 @@ public final class Descent extends SavedData {
         }
     }
 
+    private static void handsFull(ICancellableEvent event, Player who) {
+        if (who instanceof ServerPlayer player && inDepths(player.level(), player.getY())) {
+            Session session = get(player.serverLevel()).sessions.get(player.getUUID());
+            if (session != null && session.fight != null && session.fight.handsFull()) {
+                event.setCanceled(true);
+            }
+        }
+    }
+
+    /** Whether this player is fighting the colossus and not to fly meanwhile, by whatever means (see Wings too). */
+    public static boolean grounds(ServerPlayer player) {
+        if (player.isCreative() || player.isSpectator() || !player.level().dimension().equals(ShatteredIslands.DIMENSION)) {
+            return false;
+        }
+        Session session = get(player.serverLevel()).sessions.get(player.getUUID());
+        return session != null && session.fight != null;
+    }
+
+    /** What the storm carries the player with, and what they stand on, stays as it is up there too. */
+    private static void keepStorm(ICancellableEvent event, Entity who) {
+        if (who instanceof ServerPlayer player && !player.isCreative() && player.level().dimension().equals(ShatteredIslands.DIMENSION)) {
+            Session session = get(player.serverLevel()).sessions.get(player.getUUID());
+            if (session != null && session.fight != null && session.fight.storming()) {
+                event.setCanceled(true);
+            }
+        }
+    }
+
+    /** Right click on the core of a colossus, come down in its wreck (ColossusStorm). */
+    private static void onClickCore(PlayerInteractEvent.EntityInteract event) {
+        if (event.getTarget().getTags().contains(ColossusStorm.CORE_TAG) && event.getEntity() instanceof ServerPlayer player) {
+            Session session = get(player.serverLevel()).sessions.get(player.getUUID());
+            if (session != null && session.fight != null && session.fight.stormTouched(player, event.getTarget(), false)) {
+                event.setCanceled(true);
+            }
+        }
+    }
+
+    /** Right click on the box round the manipulator the colossus has left (ColossusFight#manipulatorClicked). */
+    private static void onClickManipulator(PlayerInteractEvent.EntityInteract event) {
+        if (event.getTarget().getTags().contains(ColossusFight.MANIPULATOR_TAG) && event.getEntity() instanceof ServerPlayer player) {
+            Session session = get(player.serverLevel()).sessions.get(player.getUUID());
+            if (session != null && session.fight != null && session.fight.manipulatorClicked(player, event.getTarget())) {
+                event.setCanceled(true);
+            }
+        }
+    }
+
     /** True for a height in the Depths, in the Shattered Islands. */
     public static boolean inDepths(Level level, double y) {
         return y < DEPTHS_TOP && level.dimension().equals(ShatteredIslands.DIMENSION);
@@ -312,6 +443,12 @@ public final class Descent extends SavedData {
         return sky != null && get(sky).sessions.containsKey(player.getUUID());
     }
 
+    /** Whether this player has beaten the colossus, and it is still broken. */
+    public static boolean hasBeaten(ServerPlayer player) {
+        ServerLevel sky = player.server.getLevel(ShatteredIslands.DIMENSION);
+        return sky != null && get(sky).beaten.containsKey(player.getUUID());
+    }
+
     private static void onServerTick(ServerTickEvent.Post event) {
         ServerLevel sky = event.getServer().getLevel(ShatteredIslands.DIMENSION);
         if (sky != null) {
@@ -321,13 +458,13 @@ public final class Descent extends SavedData {
 
     private void tick(ServerLevel sky) {
         tickIsland(sky);
-        slotJobs.entrySet().removeIf(entry -> {
-            if (!entry.getValue().tick(sky)) {
-                return false;
+        rebuild(sky);
+        slotJobs.values().removeIf(jobs -> {
+            if (jobs.peek().tick(sky)) {
+                jobs.poll().then.run();
+                setDirty();
             }
-            slots.get(entry.getKey()).built = true;
-            setDirty();
-            return true;
+            return jobs.isEmpty();
         });
         for (ServerPlayer player : List.copyOf(sky.getServer().getPlayerList().getPlayers())) {
             Session session = sessions.get(player.getUUID());
@@ -337,6 +474,92 @@ public final class Descent extends SavedData {
                 tickBridge(sky, player);
             }
         }
+    }
+
+    // ---- Rebuilding ----
+
+    /** The wrecks that have a core again rebuild themselves, wherever their players are. */
+    private void rebuild(ServerLevel sky) {
+        long passed = clock.passed(sky.getServer());
+        List<UUID> whole = new ArrayList<>();
+        beaten.forEach((id, wreck) -> {
+            if (wreck.rebuilds < 0) {
+                return;
+            }
+            wreck.rebuilds = Math.max(0, wreck.rebuilds - passed);
+            setDirty();
+            // Not while they are down there with it; and when they are there to hear of it.
+            if (wreck.rebuilds == 0 && !sessions.containsKey(id) && sky.getServer().getPlayerList().getPlayer(id) != null) {
+                whole.add(id);
+            }
+        });
+        for (UUID id : whole) {
+            if (beaten.remove(id).sunheart) {
+                sunhearts.add(id);
+            }
+            ServerPlayer player = sky.getServer().getPlayerList().getPlayer(id);
+            PacketDistributor.sendToPlayer(player, new DescentPayloads.Beaten(false));
+            player.displayClientMessage(Component.translatable("shatteredislands.colossus.awake").withStyle(net.minecraft.ChatFormatting.GRAY, net.minecraft.ChatFormatting.ITALIC), false);
+        }
+    }
+
+    /** The player is down there with what is left of it: the box where a core can be put, while there is none, and what to do about that. */
+    private void tickWreck(ServerLevel sky, ServerPlayer player, Session session, BlockPos middle) {
+        Wreck wreck = beaten.get(player.getUUID());
+        StormShape torn = slots.get(session.slot).torn;
+        if (session.ticks % 10 != 0 || wreck == null || torn == null || !torn.isAt(wreck.at.x, wreck.at.z)) {
+            return;
+        }
+        Vec3 socket = Vec3.atBottomCenterOf(middle).add(wreck.at.socket());
+        List<Entity> boxes = sky.getEntities((Entity) null, AABB.ofSize(socket, 6, 6, 6), entity -> entity.getTags().contains(SOCKET_TAG));
+        if (wreck.rebuilds >= 0) {
+            boxes.forEach(Entity::discard);
+        } else if (boxes.isEmpty()) {
+            ColossusFight.box(sky, socket.subtract(0, SOCKET_BOX / 2, 0), SOCKET_BOX, SOCKET_TAG);
+        }
+        if (player.getEyePosition().distanceTo(socket) < SOCKET_NEAR) {
+            Component line;
+            if (wreck.rebuilds == 0) {
+                line = Component.translatable("shatteredislands.colossus.rebuild.done");
+            } else if (wreck.rebuilds > 0) {
+                line = Component.translatable("shatteredislands.colossus.rebuild.left", wreck.days());
+            } else {
+                // The Sunheart is not spoken of to who does not know of it yet.
+                boolean knows = Discovery.has(player, Discovery.HEART);
+                line = Component.translatable("shatteredislands.colossus.rebuild.hint" + (knows ? ".heart" : ""), Component.keybind("key.use"));
+            }
+            player.displayClientMessage(line, true);
+        }
+    }
+
+    /** Right click where the core of a wreck was, with another: its own, or a Sunheart. */
+    private static void onClickSocket(PlayerInteractEvent.EntityInteract event) {
+        if (!event.getTarget().getTags().contains(SOCKET_TAG) || !(event.getEntity() instanceof ServerPlayer player)) {
+            return;
+        }
+        ItemStack held = event.getItemStack();
+        if (player.isSpectator() || !held.is(DepthsItems.COLOSSUS_CORE.get()) && !held.is(Wings.SUNHEART.get())) {
+            return;
+        }
+        ServerLevel sky = player.serverLevel();
+        Descent descent = get(sky);
+        Session session = descent.sessions.get(player.getUUID());
+        Wreck wreck = descent.beaten.get(player.getUUID());
+        if (session == null || session.stage != Stage.INSIDE || !session.survived || wreck == null || wreck.rebuilds >= 0) {
+            return;
+        }
+        event.setCanceled(true);
+        wreck.sunheart = held.is(Wings.SUNHEART.get());
+        held.consume(1, player);
+        wreck.rebuilds = REBUILDS;
+        descent.setDirty();
+        Vec3 at = event.getTarget().position().add(0, SOCKET_BOX / 2, 0);
+        event.getTarget().discard();
+        sky.playSound(null, at.x, at.y, at.z, SoundEvents.BEACON_ACTIVATE, SoundSource.BLOCKS, 2, 0.5f);
+        sky.playSound(null, at.x, at.y, at.z, SoundEvents.RESPAWN_ANCHOR_CHARGE, SoundSource.BLOCKS, 1.5f, 0.6f);
+        sky.sendParticles(ParticleTypes.ELECTRIC_SPARK, at.x, at.y, at.z, 50, 0.6, 0.6, 0.6, 0.4);
+        descent.tellRemains(player, session);
+        ColossusStorm.say(player, "rebuild", REBUILD_DAYS);
     }
 
     // ---- The island ----
@@ -375,7 +598,7 @@ public final class Descent extends SavedData {
         }
         int reach = DepthsShape.BRIDGE_END + 18;
         islandJob = new Job(CompletableFuture.completedFuture(new DepthsBlocks(DepthsShape::island, quarters)), island,
-                new AABB(island).inflate(reach, 0, reach), true);
+                new AABB(island).inflate(reach, 0, reach), true, PLACED_PER_TICK, 0, () -> { });
     }
 
     /** The lowest height over the fog, at {@code spot}, where no other island is in the way. */
@@ -458,12 +681,19 @@ public final class Descent extends SavedData {
         Set<Integer> taken = new HashSet<>();
         sessions.values().forEach(session -> taken.add(session.slot));
         for (int i = 0; i < slots.size(); i++) {
-            if (!taken.contains(i) && slots.get(i).current()) {
+            // The first is under the bridge, whatever is over it; the others are chosen (see room).
+            if (!taken.contains(i) && slots.get(i).current() && (i > 0 || stormClear(sky, slots.get(i)))) {
                 return i;
             }
         }
-        slots.add(new Slot(slots.isEmpty() ? BlockPos.containing(bridgeEnd()).atY(FLOOR) : room(sky), false, ARENA_VERSION));
         setDirty();
+        if (slots.isEmpty()) {
+            slots.add(new Slot(BlockPos.containing(bridgeEnd()).atY(FLOOR), false, ARENA_VERSION));
+            if (stormClear(sky, slots.get(0))) {
+                return 0;
+            }
+        }
+        slots.add(new Slot(room(sky), false, ARENA_VERSION));
         return slots.size() - 1;
     }
 
@@ -481,6 +711,9 @@ public final class Descent extends SavedData {
                     if (Math.hypot(at.getX(), at.getZ()) < FROM_MIDDLE
                             || slots.stream().anyMatch(slot -> slot.middle.distSqr(at) < (double) APART * APART)
                             || !sky.getWorldBorder().isWithinBounds(area(at))) {
+                        continue;
+                    }
+                    if (!stormClear(sky, new Slot(at, false, ARENA_VERSION))) {
                         continue;
                     }
                     if (openAbove(sky, at)) {
@@ -513,6 +746,35 @@ public final class Descent extends SavedData {
         return true;
     }
 
+    /** Whether there is no island where the storm comes up through the fog, nor where its end is watched from. */
+    private static boolean stormClear(ServerLevel sky, Slot slot) {
+        return stormClear(sky, slot, StormShape.at(HuntPlace.FIRST));
+    }
+
+    private static boolean stormClear(ServerLevel sky, Slot slot, StormShape storm) {
+        return slot.open.computeIfAbsent(BlockPos.asLong(storm.x, 0, storm.z), key -> {
+            if (sky.getChunkSource().getGenerator() instanceof IslandChunkGenerator generator) {
+                RandomState random = sky.getChunkSource().randomState();
+                int x = slot.middle.getX(), z = slot.middle.getZ(), out = 32, view = StormShape.VIEW_HALF + 3;
+                for (int dx = -out; dx <= out; dx += 4) {
+                    for (int dz = -out; dz <= out; dz += 4) {
+                        if (!generator.columns(x + storm.x + dx, z + storm.z + dz, random).isEmpty()) {
+                            return false;
+                        }
+                    }
+                }
+                for (int dx = -view; dx <= view; dx += 2) {
+                    for (int dz = -view; dz <= view; dz += 2) {
+                        if (!generator.columns(x + (int) storm.view.x + dx, z + (int) storm.view.z + dz, random).isEmpty()) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            return true;
+        });
+    }
+
     private static AABB area(BlockPos middle) {
         return new AABB(middle.getX() - REACH, -128, middle.getZ() - REACH_BACK,
                 middle.getX() + REACH, DEPTHS_TOP, middle.getZ() + REACH);
@@ -535,7 +797,7 @@ public final class Descent extends SavedData {
 
     /** True once an arena is built and all of it is loaded, with whatever was left in it. */
     private boolean isReady(ServerLevel sky, int slot) {
-        return slots.get(slot).built && chunks(area(slots.get(slot).middle)).stream().allMatch(pos ->
+        return slots.get(slot).built && !slotJobs.containsKey(slot) && chunks(area(slots.get(slot).middle)).stream().allMatch(pos ->
                 sky.getChunkSource().getChunkNow(pos.x, pos.z) != null && sky.areEntitiesLoaded(pos.toLong()));
     }
 
@@ -548,7 +810,48 @@ public final class Descent extends SavedData {
             arenaBlocks = CompletableFuture.supplyAsync(() -> new DepthsBlocks(DepthsShape::arena, 0), net.minecraft.Util.backgroundExecutor());
         }
         BlockPos middle = slots.get(slot).middle;
-        slotJobs.put(slot, new Job(arenaBlocks, middle, area(middle), false));
+        queue(slot, new Job(arenaBlocks, middle, area(middle), false, PLACED_PER_TICK, 0, () -> slots.get(slot).built = true));
+    }
+
+    private void queue(int slot, Job job) {
+        slotJobs.computeIfAbsent(slot, key -> new java.util.ArrayDeque<>()).add(job);
+    }
+
+    /** How long the storm takes to tear the city away, and until it begins (ticks). */
+    private static final int TEARS = 110, TEARS_FROM = StormShape.RISES + 20;
+
+    /** Tears the city away where the storm rises (DepthsShape#torn); slowly, as it is seen to, or at once. */
+    private void tear(int number, StormShape storm, boolean slowly) {
+        Slot slot = slots.get(number);
+        if (slot.torn != null && !slot.torn.isAt(storm.x, storm.z)) {
+            mend(number);
+        }
+        slot.torn = storm;
+        setDirty();
+        queue(number, new Job(CompletableFuture.supplyAsync(() -> new DepthsBlocks(sink -> DepthsShape.torn(sink, storm::tears, storm.x, storm.z), 0),
+                net.minecraft.Util.backgroundExecutor()), slot.middle, around(slot.middle, storm), false, slowly ? 0 : PLACED_PER_TICK, slowly ? TEARS_FROM : 0, () -> { }));
+    }
+
+    /** Puts back what a storm has torn away in an arena, if one has. */
+    private void mend(int number) {
+        Slot slot = slots.get(number);
+        StormShape storm = slot.torn;
+        if (storm != null) {
+            queue(number, new Job(CompletableFuture.supplyAsync(() -> new DepthsBlocks(sink -> DepthsShape.mended(sink, storm::tears), 0),
+                    net.minecraft.Util.backgroundExecutor()), slot.middle, around(slot.middle, storm), false, PLACED_PER_TICK, 0, () -> {
+                // While that storm's end is still being watched, what carries the player is yet to be taken away.
+                if (slot.torn == storm && sessions.values().stream().noneMatch(session -> session.slot == number && session.fight != null && session.fight.storming())) {
+                    slot.torn = null;
+                }
+            }));
+        }
+    }
+
+    /** All that a storm there tears away. */
+    private static AABB around(BlockPos middle, StormShape storm) {
+        int second = DepthsShape.SECOND_Z, out = StormShape.TORN + 1;
+        return new AABB(middle.offset(Math.min(0, storm.x) - out, 0, Math.min(second, storm.z) - out)).minmax(
+                new AABB(middle.offset(Math.max(0, storm.x) + out, 0, Math.max(second, storm.z) + out)));
     }
 
     /** Places a shape's blocks a few at a time, once every chunk under it is there. */
@@ -557,11 +860,18 @@ public final class Descent extends SavedData {
         private final BlockPos middle;
         private final List<ChunkPos> chunks;
         private final boolean clouds;
+        /** How many blocks a tick (0: all of them within {@link #TEARS}); how long it waits; and what comes once it is done. */
+        private final int fast;
+        private int waits;
+        final Runnable then;
         private boolean ticketed;
         private int next;
 
         /** @param clearClouds whether to blow the clouds away from around it */
-        Job(CompletableFuture<DepthsBlocks> blocks, BlockPos middle, AABB area, boolean clearClouds) {
+        Job(CompletableFuture<DepthsBlocks> blocks, BlockPos middle, AABB area, boolean clearClouds, int fast, int waits, Runnable then) {
+            this.fast = fast;
+            this.waits = waits;
+            this.then = then;
             this.blocks = blocks;
             this.middle = middle;
             this.clouds = clearClouds;
@@ -574,7 +884,7 @@ public final class Descent extends SavedData {
                 ticketed = true;
                 chunks.forEach(pos -> sky.getChunkSource().addRegionTicket(TICKET, pos, 1, pos));
             }
-            if (!blocks.isDone() || next == 0
+            if (--waits >= 0 || !blocks.isDone() || next == 0
                     && chunks.stream().anyMatch(pos -> sky.getChunkSource().getChunkNow(pos.x, pos.z) == null)) {
                 return false;
             }
@@ -583,7 +893,7 @@ public final class Descent extends SavedData {
             }
             DepthsBlocks all = blocks.join();
             int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
-            for (int end = Math.min(all.size(), next + PLACED_PER_TICK); next < end; next++) {
+            for (int end = Math.min(all.size(), next + (fast > 0 ? fast : all.size() / TEARS + 1)); next < end; next++) {
                 sky.setBlock(all.place(next, middle), all.state(next), flags);
             }
             if (next < all.size()) {
@@ -650,6 +960,11 @@ public final class Descent extends SavedData {
                     descent.rise(sky, player, session);
                 }
             }
+            case Tell.HOLD, Tell.RELEASE -> {
+                if (session != null && session.stage == Stage.INSIDE && session.fight != null) {
+                    session.fight.grip(player, tell.what() == Tell.HOLD);
+                }
+            }
             default -> { }
         }
     }
@@ -661,6 +976,18 @@ public final class Descent extends SavedData {
         hold(sky, session, true);
         setDirty();
         ready(sky, slot);
+        Wreck wreck = beaten.get(player.getUUID());
+        if (wreck == null) {
+            mend(slot);
+        } else {
+            // Nobody to fight any more: the arena as they left it.
+            StormShape remains = wreck.at;
+            session.survived = true;
+            if (slots.get(slot).torn == null || !slots.get(slot).torn.isAt(remains.x, remains.z)) {
+                flatten(slot);
+                tear(slot, remains, false);
+            }
+        }
         asked.remove(player.getUUID());
         player.stopRiding();
         if (player.getAbilities().flying) {
@@ -680,8 +1007,9 @@ public final class Descent extends SavedData {
         }
         session.ticks++;
         BlockPos middle = slots.get(session.slot).middle;
-        if (session.stage != Stage.INSIDE || session.fight != null && session.fight.rising()) {
-            // No flying while a cutscene has them, creative's or the wings'.
+        if (session.stage != Stage.INSIDE || session.fight != null && (session.fight.rising() || session.fight.grabbing())
+                || grounds(player)) {
+            // No flying while a cutscene has them, creative's or the wings'; nor, but for creative's, in all of the fight.
             if (player.getAbilities().flying) {
                 player.getAbilities().flying = false;
                 player.onUpdateAbilities();
@@ -695,13 +1023,18 @@ public final class Descent extends SavedData {
         switch (session.stage) {
             case FALLING -> {
                 if (session.dark && isReady(sky, session.slot)) {
-                    clear(sky, middle);
+                    clear(sky, slots.get(session.slot));
                     player.teleportTo(sky, middle.getX() + 0.5, middle.getY() + DROP, middle.getZ() + 0.5, 180, 0);
                     player.setDeltaMovement(Vec3.ZERO);
-                    spawnColossus(sky, middle);
+                    if (session.survived) {
+                        ColossusStorm.lay(sky, middle, slots.get(session.slot).torn);
+                    } else {
+                        spawnColossus(sky, middle);
+                    }
                     session.stage = Stage.LANDING;
                     session.ticks = 0;
                     PacketDistributor.sendToPlayer(player, arena(Optional.of(middle), true));
+                    tellRemains(player, session);
                 } else if (session.ticks > FALL_TIMEOUT) {
                     leave(sky, player);
                 }
@@ -718,19 +1051,18 @@ public final class Descent extends SavedData {
                     // The plaza; in the second phase, the flattened ruins round where the colossus landed.
                     boolean outside = session.fight != null && session.fight.outside();
                     Vec3 arena = ColossusStrike.arenaMiddle(outside);
-                    contain(sky, player, middle, Math.hypot(player.getX() - middle.getX() - 0.5 - arena.x, player.getZ() - middle.getZ() - 0.5 - arena.z),
-                            ColossusStrike.arenaBound(outside), arena);
+                    if (session.fight == null || !session.fight.storming()) {  // that holds them itself (ColossusStorm)
+                        contain(sky, player, middle, Math.hypot(player.getX() - middle.getX() - 0.5 - arena.x, player.getZ() - middle.getZ() - 0.5 - arena.z),
+                                ColossusStrike.arenaBound(outside), arena);
+                    }
                     fight(sky, player, session, middle);
                     return;
                 }
-                if (session.thrown && ++session.sinceWon > BACK_UP_AFTER) {
-                    // Won: back up on the island, the fight's dust settled.
-                    leave(sky, player);
-                    return;
-                }
-                contain(sky, player, middle, DepthsShape.BOUND
-                        + DepthsShape.beyond(player.getX() - middle.getX() - 0.5, player.getZ() - middle.getZ() - 0.5, session.thrown), DepthsShape.BOUND,
-                        Vec3.ZERO);
+                tickWreck(sky, player, session, middle);
+                double x = player.getX() - middle.getX() - 0.5, z = player.getZ() - middle.getZ() - 0.5;
+                StormShape torn = slots.get(session.slot).torn;
+                contain(sky, player, middle, DepthsShape.BOUND + Math.min(DepthsShape.beyond(x, z, torn != null), torn == null ? 1000 : torn.past(x, z)),
+                        DepthsShape.BOUND, Vec3.ZERO);
                 double from = player.position().distanceTo(Vec3.atBottomCenterOf(middle));
                 if (from > LEAVE_AGAIN) {
                     session.away = true;
@@ -752,11 +1084,12 @@ public final class Descent extends SavedData {
         }
     }
 
-    /** How long after the second phase is won the player is brought back up to the island. */
-    private static final int BACK_UP_AFTER = 8 * 20;
-
     /** For {@link Session#skipTo}: on to the second phase, the colossus coming out of its cave. */
     private static final int RISE_NOW = -2;
+    /** And on to the third, the player picking up the manipulator. */
+    private static final int GRAB_NOW = -3;
+    /** And on to the storm; {@code STORM_NOW - n}: with n ticks of it left. */
+    private static final int STORM_NOW = -10;
 
     private void fight(ServerLevel sky, ServerPlayer player, Session session, BlockPos middle) {
         RelicColossus colossus = null;
@@ -766,7 +1099,34 @@ public final class Descent extends SavedData {
         }
         if (session.fight == null) {
             int slot = session.slot;
-            session.fight = new ColossusFight(sky, middle, player, () -> flatten(slot));
+            if (colossus == null) {
+                // Beaten before, and fought over again (the command): it is back, and the city stands.
+                clear(sky, slots.get(slot));
+                mend(slot);
+                spawnColossus(sky, middle);
+                colossi(sky, middle).forEach(each -> each.setHidden(false));
+            }
+            session.fight = new ColossusFight(sky, middle, player, sunhearts.contains(player.getUUID()), new ColossusFight.Ground() {
+                @Override
+                public void flatten() {
+                    Descent.this.flatten(slot);
+                }
+
+                @Override
+                public void tear(StormShape storm) {
+                    Descent.this.tear(slot, storm, true);
+                }
+
+                @Override
+                public void mend() {
+                    Descent.this.mend(slot);
+                }
+
+                @Override
+                public boolean open(StormShape storm) {
+                    return stormClear(sky, slots.get(slot), storm);
+                }
+            });
             flattened();
             // Every fight begins with it in its cave, even if it had come out before it was broken off.
             Vec3 lair = Vec3.atBottomCenterOf(middle).add(0, 0, DepthsShape.LAIR_Z);
@@ -775,26 +1135,47 @@ public final class Descent extends SavedData {
         if (session.skipTo == RISE_NOW) {
             session.fight.rise(player);
             session.skipTo = -1;
+        } else if (session.skipTo == GRAB_NOW) {
+            session.fight.grabNow(player);
+            session.skipTo = -1;
+        } else if (session.skipTo <= STORM_NOW) {
+            session.fight.stormNow(player, session.skipTo == STORM_NOW ? -1 : STORM_NOW - session.skipTo);
+            session.skipTo = -1;
         } else if (session.skipTo >= 0) {
             session.fight.skipTo(player, session.skipTo);
             session.skipTo = -1;
         }
         if (session.fight.tick(player, colossus)) {
-            session.survived = true;
-            session.thrown = true;
-            session.away = false;
-            beaten.add(player.getUUID());
-            setDirty();
-            PacketDistributor.sendToPlayer(player, new DescentPayloads.Beaten(true));
-            // It lies where it fell, in the ruins.
-            Vec3 rests = session.fight.restsAt();
-            float facing = session.fight.restsFacing();
-            colossi(sky, middle).forEach(each -> {
-                place(each, rests, facing);
-                each.setHidden(true);  // it lies far off in the fog (the client draws it there while the fight's end lasts)
-            });
-            session.fight = null;
-            player.displayClientMessage(Component.translatable("shatteredislands.colossus.thrown"), false);
+            // They are down there with what is left of it; the way up is where they once landed.
+            var owed = session.fight.owed();
+            boolean burnt = sunhearts.contains(player.getUUID());
+            won(player, session);
+            endFight(session);
+            session.away = true;
+            tellRemains(player, session);
+            colossi(sky, middle).forEach(net.minecraft.world.entity.Entity::discard);
+            if (!owed.isEmpty()) {
+                player.drop(owed, false);
+            }
+            player.displayClientMessage(Component.translatable("shatteredislands.colossus.thrown" + (burnt ? ".sunheart" : "")), false);
+        }
+    }
+
+    /** They have beaten it, whatever comes now. */
+    private void won(ServerPlayer player, Session session) {
+        session.survived = true;
+        beaten.put(player.getUUID(), new Wreck(session.fight.shape(), -1));
+        sunhearts.remove(player.getUUID());
+        setDirty();
+        PacketDistributor.sendToPlayer(player, new DescentPayloads.Beaten(true));
+    }
+
+    /** Where in their arena what is left of the colossus lies, if it does. */
+    private void tellRemains(ServerPlayer player, Session session) {
+        StormShape torn = slots.get(session.slot).torn;
+        if (session.survived && torn != null) {
+            Wreck wreck = beaten.get(player.getUUID());
+            PacketDistributor.sendToPlayer(player, new DescentPayloads.Remains(torn.x, torn.z, wreck != null && wreck.rebuilds >= 0, wreck == null ? 0 : wreck.built()));
         }
     }
 
@@ -812,7 +1193,7 @@ public final class Descent extends SavedData {
     /** The colossus has landed in the ruins of this arena: they are flattened round it, for good. */
     private void flatten(int slot) {
         BlockPos middle = slots.get(slot).middle;
-        slotJobs.put(slot, new Job(flattened(), middle, area(middle), false));
+        queue(slot, new Job(flattened(), middle, area(middle), false, PLACED_PER_TICK, 0, () -> { }));
     }
 
     /** The blocks of that, worked out once, off the main thread. */
@@ -825,12 +1206,14 @@ public final class Descent extends SavedData {
 
     /** A player strikes at the box round a colossus' cooling module (ColossusFight#moduleBox): that is a hit on it. */
     private static void onAttack(net.neoforged.neoforge.event.entity.player.AttackEntityEvent event) {
-        if (!event.getTarget().getTags().contains(ColossusFight.MODULE_TAG) || !(event.getTarget().level() instanceof ServerLevel sky)) {
+        var tags = event.getTarget().getTags();
+        if (!tags.contains(ColossusFight.MODULE_TAG) && !tags.contains(ColossusStorm.NODE_TAG) && !tags.contains(ColossusStorm.CORE_TAG) || !(event.getTarget().level() instanceof ServerLevel sky)) {
             return;
         }
         event.setCanceled(true);
         for (Session session : get(sky).sessions.values()) {
-            if (session.fight != null && session.fight.moduleStruck(event.getTarget())) {
+            if (session.fight != null && (session.fight.moduleStruck(event.getTarget())
+                    || event.getEntity() instanceof ServerPlayer player && session.fight.stormTouched(player, event.getTarget(), true))) {
                 return;
             }
         }
@@ -888,8 +1271,11 @@ public final class Descent extends SavedData {
     }
 
     /** Takes away whatever was left in an arena, but players. */
-    private static void clear(ServerLevel sky, BlockPos middle) {
-        sky.getEntities((Entity) null, area(middle), entity -> !(entity instanceof Player)).forEach(Entity::discard);
+    private static void clear(ServerLevel sky, Slot slot) {
+        sky.getEntities((Entity) null, area(slot.middle), entity -> !(entity instanceof Player)).forEach(Entity::discard);
+        if (slot.torn != null) {
+            ColossusStorm.sweep(sky, slot.middle, slot.torn);
+        }
     }
 
     private static void spawnColossus(ServerLevel sky, BlockPos middle) {
@@ -929,7 +1315,7 @@ public final class Descent extends SavedData {
     private void rise(ServerLevel sky, ServerPlayer player, Session session) {
         session.stage = Stage.RISEN;
         session.ticks = 0;
-        clear(sky, slots.get(session.slot).middle);
+        clear(sky, slots.get(session.slot));
         toIsland(sky, player);
         sky.sendParticles(ParticleTypes.REVERSE_PORTAL, player.getX(), player.getY() + 2.5, player.getZ(), 40, 0.5, 0.2, 0.5, 0.05);
         PacketDistributor.sendToPlayer(player, new DescentPayloads.Dying(DescentPayloads.Dying.UP, session.onBack));
@@ -985,7 +1371,7 @@ public final class Descent extends SavedData {
         setDirty();
         endFight(session);
         if (session.stage != Stage.FALLING) {
-            clear(sky, slots.get(session.slot).middle);
+            clear(sky, slots.get(session.slot));
         }
         if (session.stage.arriving()) {
             hold(sky, session, false);
@@ -1034,7 +1420,7 @@ public final class Descent extends SavedData {
                 && !event.getSource().is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) {
             ServerLevel sky = player.server.getLevel(ShatteredIslands.DIMENSION);
             Session session = sky == null ? null : get(sky).sessions.get(player.getUUID());
-            if (session != null && session.stage != Stage.INSIDE) {
+            if (session != null && (session.stage != Stage.INSIDE || session.fight != null && session.fight.untouchable())) {
                 event.setCanceled(true);
             }
         }
@@ -1064,13 +1450,16 @@ public final class Descent extends SavedData {
             // Left in the middle of the fight without being let out (the game stopped short): up on the island.
             get(sky).sessions.remove(player.getUUID());
             get(sky).setDirty();
-            clear(sky, get(sky).slots.get(session.slot).middle);
+            clear(sky, get(sky).slots.get(session.slot));
             get(sky).toIsland(sky, player);
             session = null;
         }
         PacketDistributor.sendToPlayer(player, session == null || session.stage.dying() ? new DescentPayloads.Arena(Optional.empty(), false, 0, 0)
                 : get(sky).arena(Optional.of(get(sky).slots.get(session.slot).middle), false));
-        PacketDistributor.sendToPlayer(player, new DescentPayloads.Beaten(sky != null && get(sky).beaten.contains(player.getUUID())));
+        if (session != null && !session.stage.dying()) {
+            get(sky).tellRemains(player, session);
+        }
+        PacketDistributor.sendToPlayer(player, new DescentPayloads.Beaten(sky != null && get(sky).beaten.containsKey(player.getUUID())));
     }
 
     /** Leaving the game in the middle of the cutscene or of the fight: back on the island, as if never jumped. */
@@ -1085,15 +1474,21 @@ public final class Descent extends SavedData {
         Descent descent = get(sky);
         descent.asked.remove(player.getUUID());
         Session session = descent.sessions.get(player.getUUID());
-        if (session != null) {
+        boolean fighting = session != null && session.stage == Stage.INSIDE && !session.survived;
+        var owed = net.minecraft.world.item.ItemStack.EMPTY;
+        if (session != null && session.fight != null) {
+            if (session.fight.taken()) {
+                // On their way down with it: that counts.
+                owed = session.fight.owed();
+                descent.won(player, session);
+            }
             endFight(session);  // it starts over when they are back
         }
-        boolean fighting = session != null && session.stage == Stage.INSIDE && !session.survived;
         if (session != null && (session.stage.arriving() || fighting)) {
             // In the fall, or in the fight: it is given up, and they are back up on the island.
             descent.sessions.remove(player.getUUID());
             descent.setDirty();
-            clear(sky, descent.slots.get(session.slot).middle);
+            clear(sky, descent.slots.get(session.slot));
             if (session.stage.arriving()) {
                 descent.hold(sky, session, false);
             }
@@ -1102,6 +1497,9 @@ public final class Descent extends SavedData {
             player.setPos(at.x, at.y, at.z);
             player.setDeltaMovement(Vec3.ZERO);
             player.resetFallDistance();
+            if (!owed.isEmpty()) {
+                player.drop(owed, false);
+            }
         }
     }
 
@@ -1162,9 +1560,14 @@ public final class Descent extends SavedData {
         session.survived = false;
         get(sky).setDirty();
         if (phase >= 2) {
-            // So far the second phase is only its beginning.
-            session.skipTo = RISE_NOW;
-            source.sendSuccess(() -> Component.translatable("shatteredislands.descent.fight.rise"), false);
+            // Always from their beginning; but the last can be entered near its end.
+            session.skipTo = phase == 2 ? RISE_NOW : phase == 3 ? GRAB_NOW : STORM_NOW - Math.max(0, left);
+            Slot slot = get(sky).slots.get(session.slot);
+            if (slot.torn != null) {
+                ColossusStorm.sweep(sky, slot.middle, slot.torn);
+                get(sky).mend(session.slot);
+            }
+            source.sendSuccess(() -> Component.translatable("shatteredislands.descent.fight." + (phase == 2 ? "rise" : phase == 3 ? "grab" : "storm")), false);
             return 1;
         }
         session.skipTo = left;
